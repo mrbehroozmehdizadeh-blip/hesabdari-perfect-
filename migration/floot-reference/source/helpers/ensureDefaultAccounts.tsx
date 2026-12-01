@@ -1,0 +1,11 @@
+import { db } from "./db";
+export async function ensureDefaultAccounts(companyId:string){
+ const existing=await db.selectFrom("accounts").selectAll().where("companyId","=",companyId).execute();
+ if(existing.length){
+  for(const a of existing){const level=a.code.length===1?0:Math.floor(a.code.length/2);if(Number(a.accountLevel)!==level)await db.updateTable("accounts").set({accountLevel:level}).where("companyId","=",companyId).where("id","=",a.id).execute();}
+  return;
+ }
+ const seed=[["1","دارایی","دارایی",null],["11","دارایی‌های جاری","دارایی","1"],["1101","صندوق و تنخواه","دارایی","11"],["110101","صندوق اصلی","دارایی","1101"],["1102","بانک‌ها","دارایی","11"],["110201","بانک جاری","دارایی","1102"],["1103","حساب‌های دریافتنی","دارایی","11"],["110301","مشتریان","دارایی","1103"],["1104","موجودی کالا","دارایی","11"],["1105","مالیات ارزش افزوده خرید","دارایی","11"],["110501","مالیات ارزش افزوده خرید","دارایی","1105"],["110401","موجودی کالا و مواد","دارایی","1104"],["2","بدهی","بدهی",null],["21","بدهی‌های جاری","بدهی","2"],["2101","حساب‌های پرداختنی","بدهی","21"],["210101","تأمین‌کنندگان","بدهی","2101"],["2102","مالیات ارزش افزوده فروش","بدهی","21"],["210201","مالیات ارزش افزوده فروش","بدهی","2102"],["3","حقوق صاحبان سهام","حقوق صاحبان سهام",null],["31","سرمایه","حقوق صاحبان سهام","3"],["3101","سرمایه شرکت","حقوق صاحبان سهام","31"],["4","درآمد","درآمد",null],["41","فروش و درآمد عملیاتی","درآمد","4"],["4101","فروش تجهیزات پزشکی","درآمد","41"],["5","هزینه","هزینه",null],["51","هزینه‌های عملیاتی","هزینه","5"],["5101","هزینه حمل و ترخیص","هزینه","51"],["5102","هزینه‌های اداری","هزینه","51"],["5103","بهای تمام‌شده کالای فروش‌رفته","هزینه","51"]] as const;
+ const ids=new Map<string,string>();
+ for(const [code,name,type,parentCode] of seed){const parentId=parentCode?ids.get(parentCode)??null:null;const accountLevel=code.length===1?0:Math.floor(code.length/2);const accountType=({"دارایی":"asset","بدهی":"liability","حقوق صاحبان سهام":"equity","درآمد":"revenue","هزینه":"expense"} as Record<string,string>)[type];const r=await db.insertInto("accounts").values({companyId,code,name,accountType,parentId,isActive:true,accountLevel}).returningAll().executeTakeFirstOrThrow();ids.set(code,String(r.id));}
+}
