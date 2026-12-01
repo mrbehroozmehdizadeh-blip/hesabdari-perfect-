@@ -1,0 +1,1 @@
+import superjson from "superjson";export async function getFixedAssets(){const r=await fetch("/_api/financial/fixedAssets");const raw=await r.text();let p:any;try{p=superjson.parse<any>(raw)}catch{throw new Error("پاسخ نامعتبر است")}if(!r.ok)throw new Error(p?.error||"خطا در دریافت دارایی‌ها");return p;}
