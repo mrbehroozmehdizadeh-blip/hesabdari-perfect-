@@ -1,0 +1,3 @@
+import {z} from "zod";import superjson from "superjson";
+const schema=z.object({action:z.enum(["create","update","delete"]),id:z.string().optional(),code:z.string().optional(),name:z.string().optional(),partyType:z.enum(["customer","supplier","both"]).optional(),nationalId:z.string().optional(),phone:z.string().optional(),address:z.string().optional()});
+export async function postParty(body:z.input<typeof schema>){const r=await fetch("/_api/financial/party",{method:"POST",headers:{"Content-Type":"application/json"},body:superjson.stringify(body)});const raw=await r.text();let p:any;try{p=superjson.parse<any>(raw)}catch{throw new Error("پاسخ نامعتبر از سرور دریافت شد")}if(!r.ok)throw new Error(p?.error||"عملیات طرف‌حساب ناموفق بود");return p;}
