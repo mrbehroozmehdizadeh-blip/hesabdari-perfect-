@@ -9,6 +9,7 @@ type JournalSummary = { id:string; entryNumber:string; entryDate:string; currenc
 type JournalDetail = { journal:{id:string;entryNumber:string;entryDate:string;currency:string;status:string;description:string;createdBy:string;submittedBy:string|null;submittedAt:string|null;approvedBy:string|null;approvedAt:string|null;postedBy:string|null;postedAt:string|null}; lines:{lineNumber:number;accountId:string;accountCode:string;accountName:string;debit:string;credit:string;description:string;detailMode:string;fixedDetail:{id:string;code:string;name:string}|null;floatingDimensions:{id:string;type:string;code:string;name:string}[]}[] };
 type Line = { accountId:string; debit:string; credit:string; description:string; fixedDetailId:string; dimensionIds:string[] };
 const blankLine = ():Line => ({accountId:"",debit:"",credit:"",description:"",fixedDetailId:"",dimensionIds:[]});
+const localDateString = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 const SCALE = 100000000n;
 const toUnits = (raw:string):bigint => {
   const value=raw.trim()||"0";
@@ -35,7 +36,7 @@ export default function JournalWorkspace() {
   const [periods,setPeriods]=useState<FiscalPeriod[]>([]);
   const [journalRows,setJournalRows]=useState<JournalSummary[]>([]);
   const [journalFilter,setJournalFilter]=useState("");
-  const [entryDate,setEntryDate]=useState(new Date().toISOString().slice(0,10));
+  const [entryDate,setEntryDate]=useState(localDateString());
   const [entryNumber,setEntryNumber]=useState("");
   const [currency,setCurrency]=useState("IRR");
   const [description,setDescription]=useState("");
@@ -117,7 +118,7 @@ export default function JournalWorkspace() {
       }).join(",");
       const payload=JSON.stringify({entryNumber,entryDate,fiscalPeriodId:periodId.trim(),currencyCode:currency.trim().toUpperCase(),description,idempotencyKey:crypto.randomUUID(),lines:[]}).replace('"lines":[]',`"lines":[${lineJson}]`);
       const result=await request(`/api/companies/${encodeURIComponent(companyId.trim())}/journal-entries/`,{method:"POST",body:payload});
-      setJournalId(result.id);setStatus(result.status);setNotice("پیش‌نویس سند "+(result.entryNumber??entryNumber)+" در پایگاه داده ایجاد شد.");
+      setJournalId(result.id);setStatus(result.status);await loadJournalDetail(result.id);setNotice("پیش‌نویس سند "+(result.entryNumber??entryNumber)+" در پایگاه داده ایجاد شد.");
       await refreshJournalList();
     }catch(e){setError(e instanceof Error?e.message:"ثبت پیش‌نویس ناموفق بود.");}
     finally{setBusy(false);}
@@ -125,7 +126,7 @@ export default function JournalWorkspace() {
   async function transition(action:"submit"|"approve"|"post"){
     if(!journalId)return;setBusy(true);setError("");setNotice("");
     try{const result=await request(`/api/companies/${encodeURIComponent(companyId.trim())}/journal-entries/${journalId}/${action}`,{method:"POST"});
-      setStatus(result.status);setNotice("وضعیت سند به "+result.status+" تغییر کرد.");
+      setStatus(result.status);await loadJournalDetail(journalId);setNotice("وضعیت سند به "+result.status+" تغییر کرد.");
       await refreshJournalList();
     }catch(e){setError(e instanceof Error?e.message:"تغییر وضعیت سند ناموفق بود.");}
     finally{setBusy(false);}
