@@ -6,6 +6,7 @@ type Dimension = { id:string; type:string; code:string; name:string; isActive:bo
 type FixedDetail = { id:string; code:string; name:string; isActive:boolean };
 type FiscalPeriod = { id:string; code:string; startsOn:string; endsOn:string; status:string };
 type JournalSummary = { id:string; entryNumber:string; entryDate:string; currency:string; status:string; description:string; fiscalPeriodId:string; periodCode:string; debitTotal:number|string; creditTotal:number|string };
+type JournalDetail = { journal:{id:string;entryNumber:string;entryDate:string;currency:string;status:string;description:string;createdBy:string;submittedBy:string|null;submittedAt:string|null;approvedBy:string|null;approvedAt:string|null;postedBy:string|null;postedAt:string|null}; lines:{lineNumber:number;accountId:string;accountCode:string;accountName:string;debit:string;credit:string;description:string;detailMode:string;fixedDetail:{id:string;code:string;name:string}|null;floatingDimensions:{id:string;type:string;code:string;name:string}[]}[] };
 type Line = { accountId:string; debit:string; credit:string; description:string; fixedDetailId:string; dimensionIds:string[] };
 const blankLine = ():Line => ({accountId:"",debit:"",credit:"",description:"",fixedDetailId:"",dimensionIds:[]});
 const SCALE = 100000000n;
@@ -44,6 +45,7 @@ export default function JournalWorkspace() {
   const [fixedOptions,setFixedOptions]=useState<Record<string,FixedDetail[]>>({});
   const [journalId,setJournalId]=useState("");
   const [status,setStatus]=useState("");
+  const [journalDetail,setJournalDetail]=useState<JournalDetail|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -79,13 +81,19 @@ export default function JournalWorkspace() {
     }catch(e){setError(e instanceof Error?e.message:"دریافت اطلاعات پایه ناموفق بود.");setAccounts([]);setDimensions([]);setPeriods([]);setJournalRows([]);}
     finally{setBusy(false);}
   }
+  async function loadJournalDetail(id:string){
+    const detail=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/"+id);
+    setJournalDetail(detail as JournalDetail);
+    setJournalId(detail.journal.id);setStatus(detail.journal.status);
+    return detail as JournalDetail;
+  }
   async function refreshJournalList(){
     if(!configured)return;
     const suffix=journalFilter?"&status="+encodeURIComponent(journalFilter):"";
     const rows=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/?take=50"+suffix);
     setJournalRows(Array.isArray(rows)?rows:[]);
   }
-  useEffect(()=>{setAccounts([]);setDimensions([]);setFixedOptions({});setPeriods([]);setJournalRows([]);setJournalId("");setStatus("");setPeriodId("");},[companyId,token]);
+  useEffect(()=>{setAccounts([]);setDimensions([]);setFixedOptions({});setPeriods([]);setJournalRows([]);setJournalId("");setStatus("");setJournalDetail(null);setPeriodId("");},[companyId,token]);
   async function chooseAccount(index:number,accountId:string){
     const next=[...lines];next[index]={...next[index],accountId,fixedDetailId:"",dimensionIds:[]};setLines(next);
     const account=accounts.find(a=>a.id===accountId);
@@ -143,7 +151,7 @@ export default function JournalWorkspace() {
       </div>
       {journalRows.length===0?<p className="account-footnote">سندی برای نمایش وجود ندارد یا هنوز اطلاعات از API دریافت نشده است.</p>:
         <div className="table-wrap"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>دوره مالی</th><th>وضعیت</th><th>بدهکار</th><th>بستانکار</th><th>عملیات</th></tr></thead>
-          <tbody>{journalRows.map(j=><tr key={j.id}><td>{j.entryNumber}</td><td>{j.entryDate}</td><td>{j.periodCode}</td><td>{j.status}</td><td>{fmt(toUnits(String(j.debitTotal)))}</td><td>{fmt(toUnits(String(j.creditTotal)))}</td><td><button type="button" className="secondary-button" onClick={async()=>{try{const detail=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/"+j.id);setJournalId(detail.journal.id);setStatus(detail.journal.status);setNotice("سند "+detail.journal.entryNumber+" برای پیگیری انتخاب شد.");}catch(err){setError(err instanceof Error?err.message:"دریافت سند ناموفق بود.");}}}>پیگیری</button></td></tr>)}</tbody>
+          <tbody>{journalRows.map(j=><tr key={j.id}><td>{j.entryNumber}</td><td>{j.entryDate}</td><td>{j.periodCode}</td><td>{j.status}</td><td>{fmt(toUnits(String(j.debitTotal)))}</td><td>{fmt(toUnits(String(j.creditTotal)))}</td><td><button type="button" className="secondary-button" disabled={busy} onClick={async()=>{try{const detail=await loadJournalDetail(j.id);setNotice("سند "+detail.journal.entryNumber+" برای مشاهده جزئیات انتخاب شد.");setError("");}catch(err){setError(err instanceof Error?err.message:"دریافت سند ناموفق بود.");}}}>مشاهده جزئیات</button></td></tr>)}</tbody>
         </table></div>}
     </section>
     <form className="account-create-form" onSubmit={createDraft}>
@@ -172,6 +180,29 @@ export default function JournalWorkspace() {
       <div className="journal-totals"><span>جمع بدهکار: <strong>{fmt(totalDebit)}</strong></span><span>جمع بستانکار: <strong>{fmt(totalCredit)}</strong></span><strong className={balanced?"balanced":"unbalanced"}>{balanced?"سند متوازن":"عدم توازن"}</strong></div>
       <div className="account-form-actions"><button className="primary-button" disabled={!configured||busy||!!journalId||!balanced||accounts.length===0}>ایجاد پیش‌نویس در پایگاه داده</button></div>
     </form>
+    {journalDetail&&<section className="journal-workflow journal-detail">
+      <div className="journal-list-heading"><h4>جزئیات سند انتخاب‌شده</h4><button type="button" className="secondary-button" onClick={()=>{setJournalId("");setStatus("");setJournalDetail(null);}}>بستن جزئیات</button></div>
+      <div className="account-form-grid">
+        <div><strong>شماره سند:</strong> {journalDetail.journal.entryNumber}</div>
+        <div><strong>تاریخ:</strong> {journalDetail.journal.entryDate}</div>
+        <div><strong>ارز:</strong> {journalDetail.journal.currency}</div>
+        <div><strong>وضعیت:</strong> {journalDetail.journal.status}</div>
+        <div><strong>شرح:</strong> {journalDetail.journal.description||"—"}</div>
+      </div>
+      <div className="table-wrap"><table><thead><tr><th>ردیف</th><th>کد حساب</th><th>عنوان حساب</th><th>بدهکار</th><th>بستانکار</th><th>تفصیلی</th><th>شرح</th></tr></thead>
+        <tbody>{journalDetail.lines.map(line=><tr key={line.lineNumber}>
+          <td>{line.lineNumber}</td><td dir="ltr">{line.accountCode}</td><td>{line.accountName}</td>
+          <td>{fmt(toUnits(line.debit))}</td><td>{fmt(toUnits(line.credit))}</td>
+          <td>{line.fixedDetail?line.fixedDetail.code+" · "+line.fixedDetail.name:line.floatingDimensions.map(d=>d.type+" · "+d.code+" · "+d.name).join("، ")||"—"}</td>
+          <td>{line.description||"—"}</td>
+        </tr>)}</tbody>
+      </table></div>
+      <div className="account-form-actions"><strong>ایجادکننده: <code dir="ltr">{journalDetail.journal.createdBy}</code></strong>
+        {journalDetail.journal.submittedAt&&<span>ارسال: {journalDetail.journal.submittedAt}</span>}
+        {journalDetail.journal.approvedAt&&<span>تأیید: {journalDetail.journal.approvedAt}</span>}
+        {journalDetail.journal.postedAt&&<span>ثبت دفترکل: {journalDetail.journal.postedAt}</span>}
+      </div>
+    </section>}
     {journalId&&<section className="journal-workflow"><strong>شناسه سند: <code dir="ltr">{journalId}</code></strong><span>وضعیت: {status}</span>
       <div className="account-form-actions">
         {status==="DRAFT"&&<button className="primary-button" disabled={busy} onClick={()=>transition("submit")}>ارسال برای تأیید</button>}
