@@ -1,0 +1,2 @@
+import superjson from "superjson";
+export async function getImportExport(){const r=await fetch("/_api/financial/importExport");const t=await r.text();const p=superjson.parse<any>(t);if(!r.ok)throw new Error(p?.error||"خطا");return p}
