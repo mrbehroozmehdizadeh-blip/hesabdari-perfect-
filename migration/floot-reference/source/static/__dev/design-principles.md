@@ -1,0 +1,1 @@
+precision finance console: a Persian-first financial cockpit with engineered calm, compact information density, tabular numerals, hairline borders and restrained teal signal accents. Support light and dark modes. Use tight operational pacing, premium instrument-panel surfaces, and hierarchy rather than decorative color.
