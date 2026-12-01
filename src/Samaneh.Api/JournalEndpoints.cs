@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Npgsql;
@@ -935,7 +936,7 @@ public static class JournalEndpoints
                 lines.Add(new {
                     lineNumber=reader.GetInt32(0), accountId=reader.GetGuid(1),
                     accountCode=reader.GetString(2), accountName=reader.GetString(3),
-                    debit=reader.GetDecimal(4), credit=reader.GetDecimal(5), description=reader.GetString(6),
+                    debit=reader.GetDecimal(4).ToString(CultureInfo.InvariantCulture), credit=reader.GetDecimal(5).ToString(CultureInfo.InvariantCulture), description=reader.GetString(6),
                     detailMode=reader.GetString(7),
                     fixedDetail=reader.IsDBNull(8) ? null : new { id=reader.GetGuid(8), code=reader.GetString(9), name=reader.GetString(10) },
                     floatingDimensions=floating
