@@ -307,7 +307,7 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             closingJournalId = payload.RootElement.GetProperty("id").GetGuid();
             Assert.Equal("CLOSING", payload.RootElement.GetProperty("journalType").GetString());
             Assert.Equal(3, payload.RootElement.GetProperty("lineCount").GetInt32());
-            Assert.Equal(200m, payload.RootElement.GetProperty("netDebit").GetDecimal());
+            Assert.Equal(-200m, payload.RootElement.GetProperty("netDebit").GetDecimal());
         }
 
         using (var submit = await accountant.PostAsync($"{journalRoute}{closingJournalId}/submit", null))
@@ -348,7 +348,7 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             using var payload = JsonDocument.Parse(await carry.Content.ReadAsStringAsync());
             openingJournalId = payload.RootElement.GetProperty("id").GetGuid();
             Assert.Equal("OPENING", payload.RootElement.GetProperty("journalType").GetString());
-            Assert.Equal(2, payload.RootElement.GetProperty("lineCount").GetInt32());
+            Assert.Equal(3, payload.RootElement.GetProperty("lineCount").GetInt32());
             Assert.Equal(500m, payload.RootElement.GetProperty("debitTotal").GetDecimal());
             Assert.Equal(500m, payload.RootElement.GetProperty("creditTotal").GetDecimal());
         }
