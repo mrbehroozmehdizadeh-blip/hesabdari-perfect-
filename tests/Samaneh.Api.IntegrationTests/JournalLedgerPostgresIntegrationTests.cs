@@ -217,6 +217,164 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Reversal_CreatesAuditableOppositeJournal_AndOffsetsPostedLedgerMovements()
+    {
+        if (_factory is null)
+            return; // CI provisions the migrated PostgreSQL integration database.
+
+        using var accountant = CreateClient(_accountantId);
+        using var approver = CreateClient(_approverId);
+        using var poster = CreateClient(_posterId);
+
+        var accountsRoute = $"/api/companies/{_companyId}/accounts/";
+        var assetRootId = await CreateAccount(accountant, accountsRoute, "110", "دارایی‌ها", 1, null, "ASSET", "DEBIT", false);
+        var equityRootId = await CreateAccount(accountant, accountsRoute, "310", "حقوق مالکانه", 1, null, "EQUITY", "CREDIT", false);
+        var cashAccountId = await CreateAccount(accountant, accountsRoute, "111", "بانک", 2, assetRootId, "ASSET", "DEBIT", true);
+        var equityAccountId = await CreateAccount(accountant, accountsRoute, "311", "سرمایه", 2, equityRootId, "EQUITY", "CREDIT", true);
+
+        const decimal amount = 987654321.12345678m;
+        var journalRoute = $"/api/companies/{_companyId}/journal-entries/";
+        var originalRequest = new
+        {
+            entryNumber = "REV-SRC-" + _tenantId.ToString("N")[..8],
+            entryDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            fiscalPeriodId = _periodId,
+            currencyCode = "IRR",
+            description = "سند مبنا برای آزمون برگشت",
+            idempotencyKey = "REV-SRC-" + _tenantId.ToString("N"),
+            lines = new[]
+            {
+                new { accountId = cashAccountId, debitAmount = amount, creditAmount = 0m,
+                    description = "افزایش بانک", fixedDetailId = (Guid?)null, dimensionIds = Array.Empty<Guid>() },
+                new { accountId = equityAccountId, debitAmount = 0m, creditAmount = amount,
+                    description = "افزایش سرمایه", fixedDetailId = (Guid?)null, dimensionIds = Array.Empty<Guid>() }
+            }
+        };
+
+        Guid sourceJournalId;
+        using (var create = await accountant.PostAsJsonAsync(journalRoute, originalRequest))
+        {
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            using var payload = JsonDocument.Parse(await create.Content.ReadAsStringAsync());
+            sourceJournalId = payload.RootElement.GetProperty("id").GetGuid();
+        }
+        using (var submit = await accountant.PostAsync($"{journalRoute}{sourceJournalId}/submit", null))
+            Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
+        using (var approve = await approver.PostAsync($"{journalRoute}{sourceJournalId}/approve", null))
+            Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        using (var post = await poster.PostAsync($"{journalRoute}{sourceJournalId}/post", null))
+            Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+
+        var reversalRoute = $"{journalRoute}{sourceJournalId}/reverse";
+        var reversalRequest = new
+        {
+            entryNumber = "REV-" + _tenantId.ToString("N")[..10],
+            entryDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            fiscalPeriodId = _periodId,
+            idempotencyKey = "REV-" + _tenantId.ToString("N"),
+            description = "برگشت کامل سند مبنا"
+        };
+
+        Guid reversalJournalId;
+        using (var reverse = await accountant.PostAsJsonAsync(reversalRoute, reversalRequest))
+        {
+            Assert.Equal(HttpStatusCode.Created, reverse.StatusCode);
+            using var payload = JsonDocument.Parse(await reverse.Content.ReadAsStringAsync());
+            reversalJournalId = payload.RootElement.GetProperty("id").GetGuid();
+            Assert.Equal(sourceJournalId, payload.RootElement.GetProperty("sourceJournalId").GetGuid());
+            Assert.Equal("DRAFT", payload.RootElement.GetProperty("status").GetString());
+            Assert.Equal(2, payload.RootElement.GetProperty("lineCount").GetInt64());
+        }
+
+        // Exact replay returns the same reversal; a different request cannot create a second one.
+        using (var replay = await accountant.PostAsJsonAsync(reversalRoute, reversalRequest))
+        {
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            using var payload = JsonDocument.Parse(await replay.Content.ReadAsStringAsync());
+            Assert.Equal(reversalJournalId, payload.RootElement.GetProperty("id").GetGuid());
+            Assert.True(payload.RootElement.GetProperty("reused").GetBoolean());
+        }
+        using (var duplicate = await accountant.PostAsJsonAsync(reversalRoute, new
+        {
+            entryNumber = "REV-OTHER-" + _tenantId.ToString("N")[..8],
+            entryDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            fiscalPeriodId = _periodId,
+            idempotencyKey = "REV-OTHER-" + _tenantId.ToString("N"),
+            description = "تلاش برای برگشت دوم"
+        }))
+            Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+
+        // A reversal remains subject to the same maker-checker and third-party posting controls.
+        using (var submit = await accountant.PostAsync($"{journalRoute}{reversalJournalId}/submit", null))
+            Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
+        using (var selfApprove = await accountant.PostAsync($"{journalRoute}{reversalJournalId}/approve", null))
+            Assert.Equal(HttpStatusCode.Forbidden, selfApprove.StatusCode);
+        using (var approve = await approver.PostAsync($"{journalRoute}{reversalJournalId}/approve", null))
+            Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        using (var selfPost = await approver.PostAsync($"{journalRoute}{reversalJournalId}/post", null))
+            Assert.Equal(HttpStatusCode.Forbidden, selfPost.StatusCode);
+        using (var post = await poster.PostAsync($"{journalRoute}{reversalJournalId}/post", null))
+        {
+            Assert.Equal(HttpStatusCode.OK, post.StatusCode);
+            using var payload = JsonDocument.Parse(await post.Content.ReadAsStringAsync());
+            Assert.Equal("POSTED", payload.RootElement.GetProperty("status").GetString());
+            Assert.Equal(2, payload.RootElement.GetProperty("ledgerLines").GetInt64());
+            Assert.Equal(amount, payload.RootElement.GetProperty("debitTotal").GetDecimal());
+            Assert.Equal(amount, payload.RootElement.GetProperty("creditTotal").GetDecimal());
+        }
+
+        // The source journal remains immutable and both journals remain independently queryable.
+        using (var sourceDetails = await accountant.GetAsync($"{journalRoute}{sourceJournalId}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, sourceDetails.StatusCode);
+            using var payload = JsonDocument.Parse(await sourceDetails.Content.ReadAsStringAsync());
+            Assert.Equal("POSTED", payload.RootElement.GetProperty("journal").GetProperty("status").GetString());
+        }
+        using (var reversalDetails = await accountant.GetAsync($"{journalRoute}{reversalJournalId}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, reversalDetails.StatusCode);
+            using var payload = JsonDocument.Parse(await reversalDetails.Content.ReadAsStringAsync());
+            Assert.Equal("POSTED", payload.RootElement.GetProperty("journal").GetProperty("status").GetString());
+            var lines = payload.RootElement.GetProperty("lines");
+            Assert.Equal(2, lines.GetArrayLength());
+            Assert.Equal(amount, lines[0].GetProperty("credit").GetDecimal());
+            Assert.Equal(amount, lines[1].GetProperty("debit").GetDecimal());
+        }
+
+        using (var trialBalance = await accountant.GetAsync(
+            $"/api/companies/{_companyId}/ledger/trial-balance?fiscalPeriodId={_periodId}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, trialBalance.StatusCode);
+            using var payload = JsonDocument.Parse(await trialBalance.Content.ReadAsStringAsync());
+            Assert.True(payload.RootElement.GetProperty("isBalanced").GetBoolean());
+            Assert.Equal(amount * 2m, payload.RootElement.GetProperty("debitTotal").GetDecimal());
+            Assert.Equal(amount * 2m, payload.RootElement.GetProperty("creditTotal").GetDecimal());
+            var rows = payload.RootElement.GetProperty("rows");
+            var cash = rows.EnumerateArray().Single(x => x.GetProperty("accountId").GetGuid() == cashAccountId);
+            var equity = rows.EnumerateArray().Single(x => x.GetProperty("accountId").GetGuid() == equityAccountId);
+            Assert.Equal(amount, cash.GetProperty("debit").GetDecimal());
+            Assert.Equal(amount, cash.GetProperty("credit").GetDecimal());
+            Assert.Equal(0m, cash.GetProperty("debitBalance").GetDecimal());
+            Assert.Equal(0m, cash.GetProperty("creditBalance").GetDecimal());
+            Assert.Equal(amount, equity.GetProperty("debit").GetDecimal());
+            Assert.Equal(amount, equity.GetProperty("credit").GetDecimal());
+            Assert.Equal(0m, equity.GetProperty("debitBalance").GetDecimal());
+            Assert.Equal(0m, equity.GetProperty("creditBalance").GetDecimal());
+        }
+
+        using (var activity = await accountant.GetAsync(
+            $"/api/companies/{_companyId}/ledger/accounts/{cashAccountId}/activity?fiscalPeriodId={_periodId}&pageSize=10"))
+        {
+            Assert.Equal(HttpStatusCode.OK, activity.StatusCode);
+            using var payload = JsonDocument.Parse(await activity.Content.ReadAsStringAsync());
+            Assert.Equal(2, payload.RootElement.GetProperty("totalRows").GetInt64());
+            var rows = payload.RootElement.GetProperty("rows");
+            Assert.Contains(rows.EnumerateArray(), row => row.GetProperty("debit").GetDecimal() == amount);
+            Assert.Contains(rows.EnumerateArray(), row => row.GetProperty("credit").GetDecimal() == amount);
+        }
+    }
+
     private async Task<Guid> CreateAccount(
         HttpClient client, string route, string code, string name, int level,
         Guid? parentId, string accountClass, string normalBalance, bool postable)
