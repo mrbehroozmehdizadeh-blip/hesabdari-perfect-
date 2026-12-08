@@ -2,6 +2,10 @@
 -- Imported statements are immutable source evidence; matches are separately audited.
 BEGIN;
 
+-- Composite keys support tenant/company-safe foreign keys to ledger source rows.
+ALTER TABLE general_ledger_lines
+    ADD CONSTRAINT uq_gl_tenant_company_id UNIQUE (tenant_id,company_id,id);
+
 CREATE TABLE bank_accounts (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id uuid NOT NULL,
@@ -57,6 +61,7 @@ CREATE TABLE bank_statement_lines (
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT fk_bank_line_statement FOREIGN KEY (tenant_id,company_id,statement_id)
         REFERENCES bank_statements(tenant_id,company_id,id),
+    CONSTRAINT uq_bank_line_tenant_company_id UNIQUE (tenant_id,company_id,id),
     CONSTRAINT uq_bank_line_number UNIQUE (tenant_id,statement_id,line_number),
     CONSTRAINT uq_bank_line_fingerprint UNIQUE (tenant_id,company_id,statement_id,fingerprint),
     CONSTRAINT ck_bank_line_number CHECK (line_number > 0),
