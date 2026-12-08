@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -176,8 +177,8 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             using var payload = JsonDocument.Parse(await post.Content.ReadAsStringAsync());
             Assert.Equal("POSTED", payload.RootElement.GetProperty("status").GetString());
             Assert.Equal(2, payload.RootElement.GetProperty("ledgerLines").GetInt64());
-            Assert.Equal(amount, payload.RootElement.GetProperty("debitTotal").GetDecimal());
-            Assert.Equal(amount, payload.RootElement.GetProperty("creditTotal").GetDecimal());
+            Assert.Equal(amount, payload.RootElement.GetProperty("debitTotal").GetString() is { } debitTotalText ? decimal.Parse(debitTotalText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(amount, payload.RootElement.GetProperty("creditTotal").GetString() is { } creditTotalText ? decimal.Parse(creditTotalText, CultureInfo.InvariantCulture) : 0m);
         }
 
         using (var details = await accountant.GetAsync($"{journalRoute}{journalId}"))
@@ -194,15 +195,15 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.OK, trialBalance.StatusCode);
             using var payload = JsonDocument.Parse(await trialBalance.Content.ReadAsStringAsync());
             Assert.True(payload.RootElement.GetProperty("isBalanced").GetBoolean());
-            Assert.Equal(amount, payload.RootElement.GetProperty("debitTotal").GetDecimal());
-            Assert.Equal(amount, payload.RootElement.GetProperty("creditTotal").GetDecimal());
+            Assert.Equal(amount, payload.RootElement.GetProperty("debitTotal").GetString() is { } debitTotalText ? decimal.Parse(debitTotalText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(amount, payload.RootElement.GetProperty("creditTotal").GetString() is { } creditTotalText ? decimal.Parse(creditTotalText, CultureInfo.InvariantCulture) : 0m);
             var rows = payload.RootElement.GetProperty("rows");
             var cash = rows.EnumerateArray().Single(x => x.GetProperty("accountId").GetGuid() == cashAccountId);
             var equity = rows.EnumerateArray().Single(x => x.GetProperty("accountId").GetGuid() == equityAccountId);
-            Assert.Equal(amount, cash.GetProperty("debit").GetDecimal());
-            Assert.Equal(0m, cash.GetProperty("credit").GetDecimal());
-            Assert.Equal(0m, equity.GetProperty("debit").GetDecimal());
-            Assert.Equal(amount, equity.GetProperty("credit").GetDecimal());
+            Assert.Equal(amount, cash.GetProperty("debit").GetString() is { } debitText ? decimal.Parse(debitText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(0m, cash.GetProperty("credit").GetString() is { } creditText ? decimal.Parse(creditText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(0m, equity.GetProperty("debit").GetString() is { } debitText ? decimal.Parse(debitText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(amount, equity.GetProperty("credit").GetString() is { } creditText ? decimal.Parse(creditText, CultureInfo.InvariantCulture) : 0m);
         }
 
         using (var activity = await accountant.GetAsync(
@@ -212,8 +213,8 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             using var payload = JsonDocument.Parse(await activity.Content.ReadAsStringAsync());
             Assert.Equal(1, payload.RootElement.GetProperty("totalRows").GetInt64());
             var row = payload.RootElement.GetProperty("rows")[0];
-            Assert.Equal(amount, row.GetProperty("debit").GetDecimal());
-            Assert.Equal(0m, row.GetProperty("credit").GetDecimal());
+            Assert.Equal(amount, row.GetProperty("debit").GetString() is { } debitText ? decimal.Parse(debitText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(0m, row.GetProperty("credit").GetString() is { } creditText ? decimal.Parse(creditText, CultureInfo.InvariantCulture) : 0m);
         }
     }
 
@@ -320,8 +321,8 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             using var payload = JsonDocument.Parse(await post.Content.ReadAsStringAsync());
             Assert.Equal("POSTED", payload.RootElement.GetProperty("status").GetString());
             Assert.Equal(2, payload.RootElement.GetProperty("ledgerLines").GetInt64());
-            Assert.Equal(amount, payload.RootElement.GetProperty("debitTotal").GetDecimal());
-            Assert.Equal(amount, payload.RootElement.GetProperty("creditTotal").GetDecimal());
+            Assert.Equal(amount, payload.RootElement.GetProperty("debitTotal").GetString() is { } debitTotalText ? decimal.Parse(debitTotalText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(amount, payload.RootElement.GetProperty("creditTotal").GetString() is { } creditTotalText ? decimal.Parse(creditTotalText, CultureInfo.InvariantCulture) : 0m);
         }
 
         // The source journal remains immutable and both journals remain independently queryable.
@@ -338,8 +339,8 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             Assert.Equal("POSTED", payload.RootElement.GetProperty("journal").GetProperty("status").GetString());
             var lines = payload.RootElement.GetProperty("lines");
             Assert.Equal(2, lines.GetArrayLength());
-            Assert.Equal(amount, lines[0].GetProperty("credit").GetDecimal());
-            Assert.Equal(amount, lines[1].GetProperty("debit").GetDecimal());
+            Assert.Equal(amount, lines[0].GetProperty("credit").GetString() is { } creditText ? decimal.Parse(creditText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(amount, lines[1].GetProperty("debit").GetString() is { } debitText ? decimal.Parse(debitText, CultureInfo.InvariantCulture) : 0m);
         }
 
         using (var trialBalance = await accountant.GetAsync(
@@ -348,19 +349,19 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.OK, trialBalance.StatusCode);
             using var payload = JsonDocument.Parse(await trialBalance.Content.ReadAsStringAsync());
             Assert.True(payload.RootElement.GetProperty("isBalanced").GetBoolean());
-            Assert.Equal(amount * 2m, payload.RootElement.GetProperty("debitTotal").GetDecimal());
-            Assert.Equal(amount * 2m, payload.RootElement.GetProperty("creditTotal").GetDecimal());
+            Assert.Equal(amount * 2m, payload.RootElement.GetProperty("debitTotal").GetString() is { } debitTotalText ? decimal.Parse(debitTotalText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(amount * 2m, payload.RootElement.GetProperty("creditTotal").GetString() is { } creditTotalText ? decimal.Parse(creditTotalText, CultureInfo.InvariantCulture) : 0m);
             var rows = payload.RootElement.GetProperty("rows");
             var cash = rows.EnumerateArray().Single(x => x.GetProperty("accountId").GetGuid() == cashAccountId);
             var equity = rows.EnumerateArray().Single(x => x.GetProperty("accountId").GetGuid() == equityAccountId);
-            Assert.Equal(amount, cash.GetProperty("debit").GetDecimal());
-            Assert.Equal(amount, cash.GetProperty("credit").GetDecimal());
-            Assert.Equal(0m, cash.GetProperty("debitBalance").GetDecimal());
-            Assert.Equal(0m, cash.GetProperty("creditBalance").GetDecimal());
-            Assert.Equal(amount, equity.GetProperty("debit").GetDecimal());
-            Assert.Equal(amount, equity.GetProperty("credit").GetDecimal());
-            Assert.Equal(0m, equity.GetProperty("debitBalance").GetDecimal());
-            Assert.Equal(0m, equity.GetProperty("creditBalance").GetDecimal());
+            Assert.Equal(amount, cash.GetProperty("debit").GetString() is { } debitText ? decimal.Parse(debitText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(amount, cash.GetProperty("credit").GetString() is { } creditText ? decimal.Parse(creditText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(0m, cash.GetProperty("debitBalance").GetString() is { } debitBalanceText ? decimal.Parse(debitBalanceText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(0m, cash.GetProperty("creditBalance").GetString() is { } creditBalanceText ? decimal.Parse(creditBalanceText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(amount, equity.GetProperty("debit").GetString() is { } debitText ? decimal.Parse(debitText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(amount, equity.GetProperty("credit").GetString() is { } creditText ? decimal.Parse(creditText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(0m, equity.GetProperty("debitBalance").GetString() is { } debitBalanceText ? decimal.Parse(debitBalanceText, CultureInfo.InvariantCulture) : 0m);
+            Assert.Equal(0m, equity.GetProperty("creditBalance").GetString() is { } creditBalanceText ? decimal.Parse(creditBalanceText, CultureInfo.InvariantCulture) : 0m);
         }
 
         using (var activity = await accountant.GetAsync(
@@ -370,8 +371,8 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             using var payload = JsonDocument.Parse(await activity.Content.ReadAsStringAsync());
             Assert.Equal(2, payload.RootElement.GetProperty("totalRows").GetInt64());
             var rows = payload.RootElement.GetProperty("rows");
-            Assert.Contains(rows.EnumerateArray(), row => row.GetProperty("debit").GetDecimal() == amount);
-            Assert.Contains(rows.EnumerateArray(), row => row.GetProperty("credit").GetDecimal() == amount);
+            Assert.Contains(rows.EnumerateArray(), row => row.GetProperty("debit").GetString() is { } debitText ? decimal.Parse(debitText, CultureInfo.InvariantCulture) : 0m == amount);
+            Assert.Contains(rows.EnumerateArray(), row => row.GetProperty("credit").GetString() is { } creditText ? decimal.Parse(creditText, CultureInfo.InvariantCulture) : 0m == amount);
         }
     }
 
