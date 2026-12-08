@@ -847,8 +847,8 @@ public static class JournalEndpoints
                AND (@status IS NULL OR j.entry_status=@status)
                AND (
                     @search IS NULL
-                    OR j.entry_number ILIKE @search ESCAPE '\\'
-                    OR j.description ILIKE @search ESCAPE '\\'
+                    OR j.entry_number ILIKE @search
+                    OR j.description ILIKE @search
                     OR EXISTS (
                         SELECT 1
                           FROM journal_lines sl
@@ -856,7 +856,7 @@ public static class JournalEndpoints
                             ON sa.tenant_id=sl.tenant_id AND sa.company_id=sl.company_id AND sa.id=sl.account_id
                          WHERE sl.tenant_id=j.tenant_id AND sl.company_id=j.company_id
                            AND sl.journal_entry_id=j.id
-                           AND (sa.account_code ILIKE @search ESCAPE '\\' OR sa.account_name ILIKE @search ESCAPE '\\')
+                           AND (sa.account_code ILIKE @search OR sa.account_name ILIKE @search)
                     )
                )
              GROUP BY j.id, p.period_code
