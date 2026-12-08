@@ -28,6 +28,7 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
     private readonly Guid _approverId = Guid.NewGuid();
     private readonly Guid _posterId = Guid.NewGuid();
     private readonly Guid _periodId = Guid.NewGuid();
+    private readonly Guid _nextPeriodId = Guid.NewGuid();
     private WebApplicationFactory<Program>? _factory;
 
     public async Task InitializeAsync()
@@ -74,9 +75,24 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             await period.ExecuteNonQueryAsync();
         }
 
+        await using (var nextPeriod = new NpgsqlCommand("""
+            INSERT INTO fiscal_periods(id, tenant_id, company_id, period_code, starts_on, ends_on, period_status)
+            VALUES (@period, @tenant, @company, @code, @starts, @ends, 'OPEN')
+            """, connection, transaction))
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            nextPeriod.Parameters.AddWithValue("period", _nextPeriodId);
+            nextPeriod.Parameters.AddWithValue("tenant", _tenantId);
+            nextPeriod.Parameters.AddWithValue("company", _companyId);
+            nextPeriod.Parameters.AddWithValue("code", "FY-NEXT-" + _nextPeriodId.ToString("N")[..8]);
+            nextPeriod.Parameters.AddWithValue("starts", today.AddDays(3));
+            nextPeriod.Parameters.AddWithValue("ends", today.AddDays(367));
+            await nextPeriod.ExecuteNonQueryAsync();
+        }
+
         foreach (var (actor, role) in new[]
         {
-            (_accountantId, "FINANCE_ACCOUNTANT"),
+            (_accountantId, "FINANCE_ADMIN"),
             (_approverId, "FINANCE_APPROVER"),
             (_posterId, "FINANCE_POSTER")
         })
