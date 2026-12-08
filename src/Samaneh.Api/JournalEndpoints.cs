@@ -888,7 +888,7 @@ public static class JournalEndpoints
         object? header;
         await using (var cmd = new NpgsqlCommand("""
             SELECT id, entry_number, entry_date, currency_code, entry_status, description,
-                   created_by, submitted_by, submitted_at, approved_by, approved_at, posted_by, posted_at
+                   created_by, submitted_by, submitted_at, approved_by, approved_at, posted_by, posted_at, created_at
               FROM journal_entries
              WHERE tenant_id=@tenant AND company_id=@company AND id=@id
             """, c, tx))
@@ -907,6 +907,7 @@ public static class JournalEndpoints
                 approvedAt=reader.IsDBNull(10)?(DateTimeOffset?)null:reader.GetFieldValue<DateTimeOffset>(10),
                 postedBy=reader.IsDBNull(11)?(Guid?)null:reader.GetGuid(11),
                 postedAt=reader.IsDBNull(12)?(DateTimeOffset?)null:reader.GetFieldValue<DateTimeOffset>(12)
+                createdAt=reader.GetFieldValue<DateTimeOffset>(13)
             };
         }
 
