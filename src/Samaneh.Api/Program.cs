@@ -572,6 +572,7 @@ if (authenticationConfigured)
     CarryForwardEndpoints.Map(app);
     CarryForwardReconciliationEndpoints.Map(app);
     BankReconciliationEndpoints.Map(app);
+    BankTransactionRuleEndpoints.Map(app);
     MembershipEndpoints.Map(app);
 }
 if (allowedOrigins.Length > 0) app.UseCors();

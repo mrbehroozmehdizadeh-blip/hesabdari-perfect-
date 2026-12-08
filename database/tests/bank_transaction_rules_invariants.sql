@@ -1,0 +1,15 @@
+DO $$
+BEGIN
+    IF to_regclass('public.bank_transaction_rules') IS NULL THEN
+        RAISE EXCEPTION 'Bank transaction rules table is missing';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='bank_transaction_rules' AND policyname='tenant_isolation_bank_transaction_rules') THEN
+        RAISE EXCEPTION 'Bank transaction rules tenant isolation policy is missing';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_bank_rule_account' AND contype='f') THEN
+        RAISE EXCEPTION 'Bank transaction rule counterpart account tenant/company foreign key is missing';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='ix_bank_rules_active_priority' AND indexdef ILIKE '%WHERE (is_active)%') THEN
+        RAISE EXCEPTION 'Bank transaction rule priority index is missing';
+    END IF;
+END $$;
