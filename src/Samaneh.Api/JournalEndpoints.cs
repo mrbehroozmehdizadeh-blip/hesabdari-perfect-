@@ -827,7 +827,8 @@ public static class JournalEndpoints
                    j.description, j.fiscal_period_id, p.period_code,
                    COALESCE(SUM(l.debit_amount), 0)::numeric(28,8)::text,
                    COALESCE(SUM(l.credit_amount), 0)::numeric(28,8)::text,
-                   j.created_at
+                   j.created_at, j.created_by, j.submitted_by, j.submitted_at,
+                   j.approved_by, j.approved_at, j.posted_by, j.posted_at
               FROM journal_entries j
               JOIN fiscal_periods p
                 ON p.tenant_id=j.tenant_id AND p.company_id=j.company_id AND p.id=j.fiscal_period_id
@@ -860,7 +861,14 @@ public static class JournalEndpoints
                     periodCode = reader.GetString(7),
                     debitTotal = reader.GetString(8),
                     creditTotal = reader.GetString(9),
-                    createdAt = reader.GetFieldValue<DateTimeOffset>(10)
+                     createdAt = reader.GetFieldValue<DateTimeOffset>(10),
+                     createdBy = reader.GetGuid(11),
+                     submittedBy = reader.IsDBNull(12) ? (Guid?)null : reader.GetGuid(12),
+                     submittedAt = reader.IsDBNull(13) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(13),
+                     approvedBy = reader.IsDBNull(14) ? (Guid?)null : reader.GetGuid(14),
+                     approvedAt = reader.IsDBNull(15) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(15),
+                     postedBy = reader.IsDBNull(16) ? (Guid?)null : reader.GetGuid(16),
+                     postedAt = reader.IsDBNull(17) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(17),
                 });
             }
         }
@@ -880,7 +888,7 @@ public static class JournalEndpoints
         object? header;
         await using (var cmd = new NpgsqlCommand("""
             SELECT id, entry_number, entry_date, currency_code, entry_status, description,
-                   created_by, submitted_by, submitted_at, approved_by, approved_at, posted_by, posted_at
+                   created_by, submitted_by, submitted_at, approved_by, approved_at, posted_by, posted_at, created_at
               FROM journal_entries
              WHERE tenant_id=@tenant AND company_id=@company AND id=@id
             """, c, tx))
@@ -898,7 +906,8 @@ public static class JournalEndpoints
                 approvedBy=reader.IsDBNull(9)?(Guid?)null:reader.GetGuid(9),
                 approvedAt=reader.IsDBNull(10)?(DateTimeOffset?)null:reader.GetFieldValue<DateTimeOffset>(10),
                 postedBy=reader.IsDBNull(11)?(Guid?)null:reader.GetGuid(11),
-                postedAt=reader.IsDBNull(12)?(DateTimeOffset?)null:reader.GetFieldValue<DateTimeOffset>(12)
+                postedAt=reader.IsDBNull(12)?(DateTimeOffset?)null:reader.GetFieldValue<DateTimeOffset>(12),
+                createdAt=reader.GetFieldValue<DateTimeOffset>(13)
             };
         }
 
