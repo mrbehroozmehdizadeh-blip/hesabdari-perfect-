@@ -51,13 +51,13 @@ public static class BankReconciliationEndpoints
             if (!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"BANK_MANAGE",ct)) return Results.Forbid();
             await using (var verify=new NpgsqlCommand("""
                 SELECT 1 FROM accounts WHERE tenant_id=@t AND company_id=@c AND id=@a
-                  AND is_active=true AND is_postable=true AND account_class='ASSET'
+                  AND is_active=true AND is_postable=true AND account_class='ASSET' AND detail_mode='NONE'
                 """,c,tx))
             {
                 verify.Parameters.AddWithValue("t",tenant); verify.Parameters.AddWithValue("c",companyId);
                 verify.Parameters.AddWithValue("a",input.LedgerAccountId);
                 if (await verify.ExecuteScalarAsync(ct) is null)
-                    return Results.ValidationProblem(new Dictionary<string,string[]> { ["ledgerAccountId"]=["حساب دفتر کل باید فعال، قابل ثبت و از نوع دارایی باشد."] });
+                    return Results.ValidationProblem(new Dictionary<string,string[]> { ["ledgerAccountId"]=["حساب دفتر کل باید فعال، قابل ثبت، از نوع دارایی و بدون تفصیلی اجباری باشد."] });
             }
             var id=Guid.NewGuid();
             try {
