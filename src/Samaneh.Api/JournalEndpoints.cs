@@ -867,8 +867,7 @@ public static class JournalEndpoints
                      approvedBy = reader.IsDBNull(14) ? (Guid?)null : reader.GetGuid(14),
                      approvedAt = reader.IsDBNull(15) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(15),
                      postedBy = reader.IsDBNull(16) ? (Guid?)null : reader.GetGuid(16),
-                     postedAt = reader.IsDBNull(17) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(17)
-                    createdAt = reader.GetFieldValue<DateTimeOffset>(10)
+                     postedAt = reader.IsDBNull(17) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(17),
                 });
             }
         }
@@ -906,7 +905,7 @@ public static class JournalEndpoints
                 approvedBy=reader.IsDBNull(9)?(Guid?)null:reader.GetGuid(9),
                 approvedAt=reader.IsDBNull(10)?(DateTimeOffset?)null:reader.GetFieldValue<DateTimeOffset>(10),
                 postedBy=reader.IsDBNull(11)?(Guid?)null:reader.GetGuid(11),
-                postedAt=reader.IsDBNull(12)?(DateTimeOffset?)null:reader.GetFieldValue<DateTimeOffset>(12)
+                postedAt=reader.IsDBNull(12)?(DateTimeOffset?)null:reader.GetFieldValue<DateTimeOffset>(12),
                 createdAt=reader.GetFieldValue<DateTimeOffset>(13)
             };
         }
