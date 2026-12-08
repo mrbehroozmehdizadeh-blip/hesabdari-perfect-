@@ -801,8 +801,8 @@ public static class JournalEndpoints
     }
 
     private static async Task<IResult> List(
-        Guid companyId, string? status, int? take, ClaimsPrincipal user,
-        NpgsqlDataSource? ds, CancellationToken ct)
+        Guid companyId, string? status, int? take, int? page, string? search,
+        ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct)
     {
         if (!TryIdentity(user, out var tenant, out var actor) || ds is null)
             return Results.Unauthorized();
@@ -816,6 +816,16 @@ public static class JournalEndpoints
             });
 
         var pageSize = Math.Clamp(take ?? 50, 1, 100);
+        var pageNumber = Math.Clamp(page ?? 1, 1, 1_000_000);
+        var offset = checked((pageNumber - 1) * pageSize);
+        var normalizedSearch = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (normalizedSearch is { Length: > 100 })
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["search"] = ["عبارت جست‌وجو نباید بیش از ۱۰۰ نویسه باشد."]
+            });
+        var searchPattern = normalizedSearch is null ? null :
+            "%" + normalizedSearch.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
         await using var c = await ds.OpenConnectionAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await SetTenant(c, tx, tenant, ct);
@@ -835,14 +845,30 @@ public static class JournalEndpoints
                 ON l.tenant_id=j.tenant_id AND l.company_id=j.company_id AND l.journal_entry_id=j.id
              WHERE j.tenant_id=@tenant AND j.company_id=@company
                AND (@status IS NULL OR j.entry_status=@status)
+               AND (
+                    @search IS NULL
+                    OR j.entry_number ILIKE @search ESCAPE '\\'
+                    OR j.description ILIKE @search ESCAPE '\\'
+                    OR EXISTS (
+                        SELECT 1
+                          FROM journal_lines sl
+                          JOIN accounts sa
+                            ON sa.tenant_id=sl.tenant_id AND sa.company_id=sl.company_id AND sa.id=sl.account_id
+                         WHERE sl.tenant_id=j.tenant_id AND sl.company_id=j.company_id
+                           AND sl.journal_entry_id=j.id
+                           AND (sa.account_code ILIKE @search ESCAPE '\\' OR sa.account_name ILIKE @search ESCAPE '\\')
+                    )
+               )
              GROUP BY j.id, p.period_code
              ORDER BY j.entry_date DESC, j.created_at DESC, j.entry_number DESC
-             LIMIT @take
+             LIMIT @take OFFSET @offset
             """, c, tx);
         cmd.Parameters.AddWithValue("tenant", tenant);
         cmd.Parameters.AddWithValue("company", companyId);
         cmd.Parameters.AddWithValue("status", (object?)normalizedStatus ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("search", (object?)searchPattern ?? DBNull.Value);
         cmd.Parameters.AddWithValue("take", pageSize);
+        cmd.Parameters.AddWithValue("offset", offset);
 
         var rows = new List<object>();
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
