@@ -60,15 +60,17 @@ public static class LedgerEndpoints
                     creditGrandTotal += credit;
                     rows.Add(new {
                         accountId=result.GetGuid(0), code=result.GetString(1), name=result.GetString(2),
-                        normalBalance=result.GetString(3), debit, credit,
-                        debitBalance=Math.Max(debit-credit,0m), creditBalance=Math.Max(credit-debit,0m)
+                        normalBalance=result.GetString(3),
+                        debit=FormatAmount(debit), credit=FormatAmount(credit),
+                        debitBalance=FormatAmount(Math.Max(debit-credit,0m)),
+                        creditBalance=FormatAmount(Math.Max(credit-debit,0m))
                     });
                 }
                 await result.CloseAsync();
                 await tx.CommitAsync(ct);
                 return Results.Ok(new {
                     fiscalPeriodId, periodCode, periodStatus, rows,
-                    debitTotal=debitGrandTotal, creditTotal=creditGrandTotal,
+                    debitTotal=FormatAmount(debitGrandTotal), creditTotal=FormatAmount(creditGrandTotal),
                     isBalanced=debitGrandTotal==creditGrandTotal
                 });
             }
@@ -139,9 +141,9 @@ public static class LedgerEndpoints
                     rows.Add(new {
                         entryDate=reader.GetFieldValue<DateOnly>(0), entryNumber=reader.GetString(1),
                         journalId=reader.GetGuid(2), journalLineId=reader.GetGuid(3),
-                        debit=reader.GetDecimal(4), credit=reader.GetDecimal(5),
+                        debit=FormatAmount(reader.GetDecimal(4)), credit=FormatAmount(reader.GetDecimal(5)),
                         description=reader.GetString(6), postedAt=reader.GetFieldValue<DateTime>(7),
-                        runningDebitNet=reader.GetDecimal(8)
+                        runningDebitNet=FormatAmount(reader.GetDecimal(8))
                     });
             }
 
