@@ -86,3 +86,13 @@
 .approval-description{margin:0;color:#667970;font-size:11px}
 @media(max-width:720px){.approval-timeline{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:460px){.approval-timeline{grid-template-columns:1fr}.approval-toolbar label{width:100%}}
+
+/* Bank reconciliation workspace */
+.bank-reconciliation .bank-section{margin-top:20px;padding-top:16px;border-top:1px solid #e8efeb}
+.bank-reconciliation .bank-section h4{margin:0 0 12px;color:#294441;font-size:13px}
+.bank-reconciliation .bank-file,.bank-reconciliation .bank-load-id{display:grid;gap:7px;margin-top:12px;color:#61736c;font-size:11px}
+.bank-reconciliation .bank-file input,.bank-reconciliation .bank-load-id input{max-width:520px;padding:9px;border:1px solid #dce7e2;border-radius:8px;background:#fff;font:inherit;font-size:11px}
+.bank-reconciliation .account-form-grid select{width:100%;min-width:0;padding:10px;border:1px solid #dce7e2;border-radius:8px;background:#fff;color:#294441;font:inherit;font-size:12px}
+.bank-reconciliation table{min-width:980px}
+.bank-reconciliation td button{margin:2px}
+@media(max-width:600px){.bank-reconciliation .account-form-grid{grid-template-columns:1fr}}
