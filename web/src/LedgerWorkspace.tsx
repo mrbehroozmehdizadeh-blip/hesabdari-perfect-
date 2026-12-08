@@ -1,11 +1,18 @@
 import { useState } from "react";
 
 type FiscalPeriod = { id:string; code:string; startsOn:string; endsOn:string; status:string };
-type TrialRow = { accountId:string; code:string; name:string; normalBalance:string; debit:number; credit:number; debitBalance:number; creditBalance:number };
-type TrialBalance = { fiscalPeriodId:string; periodCode:string; periodStatus:string; rows:TrialRow[]; debitTotal:number; creditTotal:number; isBalanced:boolean };
-type ActivityRow = { entryDate:string; entryNumber:string; journalId:string; journalLineId:string; debit:number; credit:number; description:string; postedAt:string; runningDebitNet:number };
+type TrialRow = { accountId:string; code:string; name:string; normalBalance:string; debit:string; credit:string; debitBalance:string; creditBalance:string };
+type TrialBalance = { fiscalPeriodId:string; periodCode:string; periodStatus:string; rows:TrialRow[]; debitTotal:string; creditTotal:string; isBalanced:boolean };
+type ActivityRow = { entryDate:string; entryNumber:string; journalId:string; journalLineId:string; debit:string; credit:string; description:string; postedAt:string; runningDebitNet:string };
 type Activity = { accountId:string; fiscalPeriodId:string|null; fromDate:string|null; toDate:string|null; page:number; pageSize:number; totalRows:number; hasMore:boolean; rows:ActivityRow[] };
-const money=(value:number)=>new Intl.NumberFormat("fa-IR",{maximumFractionDigits:2}).format(value);
+const money=(value:string)=>{
+ const negative=value.startsWith("-");
+ const unsigned=negative?value.slice(1):value;
+ const [whole,fraction=""]=unsigned.split(".");
+ const wholeText=new Intl.NumberFormat("fa-IR").format(BigInt(whole||"0"));
+ const decimals=fraction.replace(/0+$/,"").replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+ return (negative?"−":"")+wholeText+(decimals?"٫"+decimals:"");
+};
 const dateLabel=(value:string)=>new Date(value+"T00:00:00").toLocaleDateString("fa-IR");
 
 export default function LedgerWorkspace(){
@@ -114,7 +121,7 @@ export default function LedgerWorkspace(){
     <p className="account-footnote">تعداد کل سطرها: {activity.totalRows.toLocaleString("fa-IR")} · صفحه {activity.page.toLocaleString("fa-IR")}</p>
     {activity.rows.length===0?<p className="account-footnote">در بازه انتخاب‌شده گردش ثبت‌شده‌ای وجود ندارد.</p>:
      <div className="table-wrap"><table className="ledger-table"><thead><tr><th>تاریخ</th><th>شماره سند</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th><th>مانده خالص تجمعی</th></tr></thead><tbody>
-      {activity.rows.map(row=><tr key={row.journalLineId}><td>{dateLabel(row.entryDate)}</td><td>{row.entryNumber}</td><td>{row.description||"—"}</td><td>{money(row.debit)}</td><td>{money(row.credit)}</td><td>{money(row.runningDebitNet)} {row.runningDebitNet<0?"(خالص بستانکار)":"(خالص بدهکار)"}</td></tr>)}
+      {activity.rows.map(row=><tr key={row.journalLineId}><td>{dateLabel(row.entryDate)}</td><td>{row.entryNumber}</td><td>{row.description||"—"}</td><td>{money(row.debit)}</td><td>{money(row.credit)}</td><td>{money(row.runningDebitNet)} {row.runningDebitNet.startsWith("-")?"(خالص بستانکار)":"(خالص بدهکار)"}</td></tr>)}
      </tbody></table></div>}
     <div className="ledger-pagination"><button className="secondary-button" disabled={loading||page<=1} onClick={()=>void loadActivity(selectedAccountId,page-1)}>صفحه قبل</button><span>صفحه {page.toLocaleString("fa-IR")} · {activity.totalRows.toLocaleString("fa-IR")} سطر</span><button className="secondary-button" disabled={loading||!activity.hasMore} onClick={()=>void loadActivity(selectedAccountId,page+1)}>صفحه بعد</button></div>
    </>}

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Globalization;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -151,6 +152,9 @@ public static class LedgerEndpoints
                 page, pageSize, totalRows, hasMore, rows });
         });
     }
+
+    private static string FormatAmount(decimal value) =>
+        value.ToString("0.################", CultureInfo.InvariantCulture);
 
     private static void AddFilters(NpgsqlCommand cmd, Guid tenant, Guid company, Guid account,
         Guid? period, DateOnly? fromDate, DateOnly? toDate)
