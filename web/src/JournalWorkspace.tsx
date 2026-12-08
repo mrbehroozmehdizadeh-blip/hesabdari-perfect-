@@ -36,6 +36,8 @@ export default function JournalWorkspace() {
   const [periods,setPeriods]=useState<FiscalPeriod[]>([]);
   const [journalRows,setJournalRows]=useState<JournalSummary[]>([]);
   const [journalFilter,setJournalFilter]=useState("");
+  const [journalSearch,setJournalSearch]=useState("");
+  const [journalPage,setJournalPage]=useState(1);
   const [entryDate,setEntryDate]=useState(localDateString());
   const [entryNumber,setEntryNumber]=useState("");
   const [currency,setCurrency]=useState("IRR");
@@ -66,17 +68,16 @@ export default function JournalWorkspace() {
     if(!configured)return;
     setBusy(true);setError("");setNotice("");
     try{
-      const [a,d,p,j]=await Promise.all([
+      const [a,d,p]=await Promise.all([
         request("/api/companies/"+encodeURIComponent(companyId.trim())+"/accounts/"),
         request("/api/companies/"+encodeURIComponent(companyId.trim())+"/dimensions/"),
-        request("/api/companies/"+encodeURIComponent(companyId.trim())+"/fiscal-periods/"),
-        request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/?take=50")
+        request("/api/companies/"+encodeURIComponent(companyId.trim())+"/fiscal-periods/")
       ]);
       setAccounts((Array.isArray(a)?a:[]).filter((x:Account)=>x.isActive&&x.isPostable));
       setDimensions((Array.isArray(d)?d:[]).filter((x:Dimension)=>x.isActive));
       const loadedPeriods: FiscalPeriod[]=Array.isArray(p)?p:[];
       setPeriods(loadedPeriods);
-      setJournalRows(Array.isArray(j)?j:[]);
+      await loadJournalPage(1,journalSearch,journalFilter);
       if(!periodId.trim()){const openPeriod=loadedPeriods.find(x=>x.status==="OPEN");if(openPeriod)setPeriodId(openPeriod.id);}
       setNotice("حساب‌ها، ابعاد تحلیلی، دوره‌های مالی و فهرست اسناد از API دریافت شدند.");
     }catch(e){setError(e instanceof Error?e.message:"دریافت اطلاعات پایه ناموفق بود.");setAccounts([]);setDimensions([]);setPeriods([]);setJournalRows([]);}
@@ -88,13 +89,19 @@ export default function JournalWorkspace() {
     setJournalId(detail.journal.id);setStatus(detail.journal.status);
     return detail as JournalDetail;
   }
-  async function refreshJournalList(){
+  async function loadJournalPage(nextPage=1,nextSearch=journalSearch,nextFilter=journalFilter){
     if(!configured)return;
-    const suffix=journalFilter?"&status="+encodeURIComponent(journalFilter):"";
-    const rows=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/?take=50"+suffix);
+    const params=new URLSearchParams({take:"50",page:String(nextPage)});
+    if(nextFilter)params.set("status",nextFilter);
+    if(nextSearch.trim())params.set("search",nextSearch.trim());
+    const rows=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/?"+params.toString());
     setJournalRows(Array.isArray(rows)?rows:[]);
+    setJournalPage(nextPage);
   }
-  useEffect(()=>{setAccounts([]);setDimensions([]);setFixedOptions({});setPeriods([]);setJournalRows([]);setJournalId("");setStatus("");setJournalDetail(null);setPeriodId("");},[companyId,token]);
+  async function refreshJournalList(){
+    await loadJournalPage(journalPage);
+  }
+  useEffect(()=>{setAccounts([]);setDimensions([]);setFixedOptions({});setPeriods([]);setJournalRows([]);setJournalId("");setStatus("");setJournalDetail(null);setPeriodId("");setJournalPage(1);setJournalSearch("");},[companyId,token]);
   async function chooseAccount(index:number,accountId:string){
     const next=[...lines];next[index]={...next[index],accountId,fixedDetailId:"",dimensionIds:[]};setLines(next);
     const account=accounts.find(a=>a.id===accountId);
@@ -144,7 +151,11 @@ export default function JournalWorkspace() {
     <section className="journal-list-section">
       <div className="journal-list-heading"><h4>فهرست اسناد ثبت‌شده</h4>
         <div className="journal-list-controls">
-          <select value={journalFilter} onChange={async e=>{const value=e.target.value;setJournalFilter(value);try{const suffix=value?"&status="+encodeURIComponent(value):"";const rows=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/?take=50"+suffix);setJournalRows(Array.isArray(rows)?rows:[]);}catch(err){setError(err instanceof Error?err.message:"بارگذاری فهرست اسناد ناموفق بود.");}}} disabled={!configured}>
+          <form className="journal-search-form" onSubmit={e=>{e.preventDefault();void loadJournalPage(1,journalSearch).catch(err=>setError(err instanceof Error?err.message:"جست‌وجوی اسناد ناموفق بود."));}}>
+            <input value={journalSearch} onChange={e=>setJournalSearch(e.target.value)} maxLength={100} placeholder="جست‌وجو: شماره، شرح یا حساب..." aria-label="جست‌وجوی اسناد" disabled={!configured}/>
+            <button type="submit" className="secondary-button" disabled={!configured||busy}>جست‌وجو</button>
+          </form>
+          <select value={journalFilter} onChange={e=>{const value=e.target.value;setJournalFilter(value);void loadJournalPage(1,journalSearch,value).catch(err=>setError(err instanceof Error?err.message:"بارگذاری فهرست اسناد ناموفق بود."));}} disabled={!configured}>
             <option value="">همه وضعیت‌ها</option><option value="DRAFT">پیش‌نویس</option><option value="PENDING">در انتظار تأیید</option><option value="APPROVED">تأییدشده</option><option value="POSTED">ثبت‌شده در دفتر کل</option><option value="REVERSED">معکوس‌شده</option>
           </select>
           <button type="button" className="secondary-button" disabled={!configured||busy} onClick={refreshJournalList}>به‌روزرسانی</button>
@@ -154,6 +165,11 @@ export default function JournalWorkspace() {
         <div className="table-wrap"><table><thead><tr><th>شماره</th><th>تاریخ</th><th>دوره مالی</th><th>وضعیت</th><th>بدهکار</th><th>بستانکار</th><th>عملیات</th></tr></thead>
           <tbody>{journalRows.map(j=><tr key={j.id}><td>{j.entryNumber}</td><td>{j.entryDate}</td><td>{j.periodCode}</td><td>{j.status}</td><td>{fmt(toUnits(String(j.debitTotal)))}</td><td>{fmt(toUnits(String(j.creditTotal)))}</td><td><button type="button" className="secondary-button" disabled={busy} onClick={async()=>{try{const detail=await loadJournalDetail(j.id);setNotice("سند "+detail.journal.entryNumber+" برای مشاهده جزئیات انتخاب شد.");setError("");}catch(err){setError(err instanceof Error?err.message:"دریافت سند ناموفق بود.");}}}>مشاهده جزئیات</button></td></tr>)}</tbody>
         </table></div>}
+       <div className="account-form-actions journal-pagination">
+         <button type="button" className="secondary-button" disabled={!configured||busy||journalPage<=1} onClick={()=>void loadJournalPage(journalPage-1).catch(err=>setError(err instanceof Error?err.message:"بارگذاری صفحه قبل ناموفق بود."))}>صفحه قبل</button>
+         <span>صفحه {journalPage.toLocaleString("fa-IR")} · حداکثر ۵۰ سند در هر صفحه</span>
+         <button type="button" className="secondary-button" disabled={!configured||busy||journalRows.length<50} onClick={()=>void loadJournalPage(journalPage+1).catch(err=>setError(err instanceof Error?err.message:"بارگذاری صفحه بعد ناموفق بود."))}>صفحه بعد</button>
+       </div>
     </section>
     <form className="account-create-form" onSubmit={createDraft}>
       <h4>اطلاعات سربرگ سند</h4>
