@@ -222,6 +222,30 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task JournalList_ValidatesFiltersAndClampsPagination()
+    {
+        if (_client is null)
+            return; // The PostgreSQL-backed CI job supplies the dedicated test database.
+
+        var route = $"/api/companies/{_companyId}/journal-entries/";
+
+        using (var invalidStatus = await _client.GetAsync(route + "?status=UNKNOWN"))
+            Assert.Equal(HttpStatusCode.BadRequest, invalidStatus.StatusCode);
+
+        using (var longSearch = await _client.GetAsync(route + "?search=" + new string('x', 101)))
+            Assert.Equal(HttpStatusCode.BadRequest, longSearch.StatusCode);
+
+        // Out-of-range page size and page number are safely clamped by the API.
+        using (var bounded = await _client.GetAsync(route + "?take=10000&page=0"))
+        {
+            Assert.Equal(HttpStatusCode.OK, bounded.StatusCode);
+            var rows = await bounded.Content.ReadFromJsonAsync<JsonElement[]>();
+            Assert.NotNull(rows);
+            Assert.Empty(rows);
+        }
+    }
+
     public async Task DisposeAsync()
     {
         _client?.Dispose();

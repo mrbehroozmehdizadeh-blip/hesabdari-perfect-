@@ -68,17 +68,16 @@ export default function JournalWorkspace() {
     if(!configured)return;
     setBusy(true);setError("");setNotice("");
     try{
-      const [a,d,p,j]=await Promise.all([
+      const [a,d,p]=await Promise.all([
         request("/api/companies/"+encodeURIComponent(companyId.trim())+"/accounts/"),
         request("/api/companies/"+encodeURIComponent(companyId.trim())+"/dimensions/"),
-        request("/api/companies/"+encodeURIComponent(companyId.trim())+"/fiscal-periods/"),
-        request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/?take=50")
+        request("/api/companies/"+encodeURIComponent(companyId.trim())+"/fiscal-periods/")
       ]);
       setAccounts((Array.isArray(a)?a:[]).filter((x:Account)=>x.isActive&&x.isPostable));
       setDimensions((Array.isArray(d)?d:[]).filter((x:Dimension)=>x.isActive));
       const loadedPeriods: FiscalPeriod[]=Array.isArray(p)?p:[];
       setPeriods(loadedPeriods);
-      setJournalRows(Array.isArray(j)?j:[]);
+      await loadJournalPage(1,journalSearch,journalFilter);
       if(!periodId.trim()){const openPeriod=loadedPeriods.find(x=>x.status==="OPEN");if(openPeriod)setPeriodId(openPeriod.id);}
       setNotice("حساب‌ها، ابعاد تحلیلی، دوره‌های مالی و فهرست اسناد از API دریافت شدند.");
     }catch(e){setError(e instanceof Error?e.message:"دریافت اطلاعات پایه ناموفق بود.");setAccounts([]);setDimensions([]);setPeriods([]);setJournalRows([]);}
