@@ -10,9 +10,7 @@ function decimalValid(v:string,allowNegative:boolean){return new RegExp("^"+(all
 function jsonDecimalBody(payload:unknown,values:string[]){let body=JSON.stringify(payload);values.forEach((v,i)=>{if(!decimalValid(v,true))throw new Error("مبلغ اعشاری نامعتبر است.");body=body.replace("\"__DECIMAL_"+i+"__\"",v);});return body;}
 function parseCsv(text:string){
  const records:string[][]=[];let row:string[]=[];let field="";let quoted=false;
- for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'&&quoted&&text[i+1]==='"'){field+='"';i++;}else if(ch==='"'){quoted=!quoted;}else if((ch===","||ch===";")&&!quoted){row.push(field.trim());field="";}else if((ch==="
-"||ch==="\r")&&!quoted){if(ch==="\r"&&text[i+1]==="
-")i++;row.push(field.trim());if(row.some(x=>x!==""))records.push(row);row=[];field="";}else field+=ch;}
+ for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'&&quoted&&text[i+1]==='"'){field+='"';i++;}else if(ch==='"'){quoted=!quoted;}else if((ch===","||ch===";")&&!quoted){row.push(field.trim());field="";}else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&text[i+1]==="\n")i++;row.push(field.trim());if(row.some(x=>x!==""))records.push(row);row=[];field="";}else field+=ch;}
  row.push(field.trim());if(row.some(x=>x!==""))records.push(row);
  const start=/^(date|تاریخ)/i.test(records[0]?.[0]??"")?1:0;
  return records.slice(start).map((r,i)=>({lineNumber:i+1,transactionDate:r[0],bankReference:r[1]??"",description:r[2]??"",amount:(r[3]??"").replace(/٬/g,"").replace(/,/g,"."),runningBalance:r[4]?(r[4].replace(/٬/g,"").replace(/,/g,".")):null}));
