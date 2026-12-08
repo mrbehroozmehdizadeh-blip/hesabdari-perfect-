@@ -59,9 +59,14 @@ export default function YearEndClosingWorkspace() {
       setPeriods(loadedPeriods);
       setAccounts(Array.isArray(a)?a as Account[]:[]);
       const open=loadedPeriods.find(x=>x.status==="OPEN");
-      const closed=loadedPeriods.find(x=>x.status==="CLOSED"||x.status==="LOCKED");
-      if(open)setSourcePeriodId(open.id);
-      if(closed)setTargetPeriodId(open?.id===closed.id?"":closed.id);
+      if(open){
+        setSourcePeriodId(open.id);
+        const nextDay=new Date(open.endsOn+"T00:00:00Z");
+        nextDay.setUTCDate(nextDay.getUTCDate()+1);
+        const nextStart=nextDay.toISOString().slice(0,10);
+        const nextOpen=loadedPeriods.find(x=>x.status==="OPEN"&&x.startsOn===nextStart);
+        setTargetPeriodId(nextOpen?.id??"");
+      }
       setNotice("اطلاعات "+loadedPeriods.length.toLocaleString("fa-IR")+" دوره مالی و کدینگ حساب‌ها از API دریافت شد.");
       setClosing(null);setOpening(null);setReconciliation(null);
     }catch(e){setError(e instanceof Error?e.message:"دریافت اطلاعات دوره مالی ناموفق بود.");setPeriods([]);setAccounts([]);}
@@ -125,7 +130,7 @@ export default function YearEndClosingWorkspace() {
     {error&&<div className="account-alert error" role="alert">{error}</div>}
     {notice&&<div className="account-alert success" role="status">{notice}</div>}
     <div className="year-end-grid">
-      <label>دوره مبدأ<select value={sourcePeriodId} onChange={e=>{setSourcePeriodId(e.target.value);setClosing(null);setOpening(null);setReconciliation(null);}} disabled={busy}><option value="">انتخاب دوره...</option>{periods.map(p=><option key={p.id} value={p.id}>{p.code} · {p.startsOn} تا {p.endsOn} · {statusLabel[p.status]??p.status}</option>)}</select></label>
+      <label>دوره مبدأ<select value={sourcePeriodId} onChange={e=>{const id=e.target.value;setSourcePeriodId(id);const selected=periods.find(p=>p.id===id);const nextDay=selected?new Date(selected.endsOn+"T00:00:00Z"):null;if(nextDay){nextDay.setUTCDate(nextDay.getUTCDate()+1);const nextStart=nextDay.toISOString().slice(0,10);const nextOpen=periods.find(p=>p.status==="OPEN"&&p.startsOn===nextStart);setTargetPeriodId(nextOpen?.id??"");}else setTargetPeriodId("");setClosing(null);setOpening(null);setReconciliation(null);}} disabled={busy}><option value="">انتخاب دوره...</option>{periods.map(p=><option key={p.id} value={p.id}>{p.code} · {p.startsOn} تا {p.endsOn} · {statusLabel[p.status]??p.status}</option>)}</select></label>
       <label>حساب مقصد سود و زیان انباشته<select value={retainedEarningsAccountId} onChange={e=>setRetainedEarningsAccountId(e.target.value)} disabled={busy}><option value="">انتخاب حساب حقوق مالکانه...</option>{equityAccounts.map(a=><option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select></label>
       <label>شماره سند بستن<input value={closingNumber} onChange={e=>setClosingNumber(e.target.value)} maxLength={50} placeholder="مثلاً CL-1405-001"/></label>
       <label>شرح سند بستن<input value={closingDescription} onChange={e=>setClosingDescription(e.target.value)} maxLength={1000}/></label>
@@ -151,7 +156,7 @@ export default function YearEndClosingWorkspace() {
       </div>
     </div>
     <div className="year-end-grid">
-      <label>دوره مقصد افتتاحیه<select value={targetPeriodId} onChange={e=>{setTargetPeriodId(e.target.value);setOpening(null);setReconciliation(null);}} disabled={busy}><option value="">انتخاب دوره باز بعدی...</option>{periods.filter(p=>p.id!==sourcePeriodId).map(p=><option key={p.id} value={p.id}>{p.code} · {p.startsOn} · {statusLabel[p.status]??p.status}</option>)}</select></label>
+      <label>دوره مقصد افتتاحیه<select value={targetPeriodId} onChange={e=>{setTargetPeriodId(e.target.value);setOpening(null);setReconciliation(null);}} disabled={busy}><option value="">انتخاب دوره باز بعدی...</option>{periods.filter(p=>p.id!==sourcePeriodId&&p.status==="OPEN").map(p=><option key={p.id} value={p.id}>{p.code} · {p.startsOn} · {statusLabel[p.status]??p.status}</option>)}</select></label>
       <label>شماره سند افتتاحیه<input value={openingNumber} onChange={e=>setOpeningNumber(e.target.value)} maxLength={50} placeholder="مثلاً OP-1406-001"/></label>
       <label className="wide-field">شرح سند افتتاحیه<input value={openingDescription} onChange={e=>setOpeningDescription(e.target.value)} maxLength={1000}/></label>
     </div>
