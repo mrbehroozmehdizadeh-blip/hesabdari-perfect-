@@ -827,7 +827,8 @@ public static class JournalEndpoints
                    j.description, j.fiscal_period_id, p.period_code,
                    COALESCE(SUM(l.debit_amount), 0)::numeric(28,8)::text,
                    COALESCE(SUM(l.credit_amount), 0)::numeric(28,8)::text,
-                   j.created_at
+                   j.created_at, j.created_by, j.submitted_by, j.submitted_at,
+                   j.approved_by, j.approved_at, j.posted_by, j.posted_at
               FROM journal_entries j
               JOIN fiscal_periods p
                 ON p.tenant_id=j.tenant_id AND p.company_id=j.company_id AND p.id=j.fiscal_period_id
@@ -859,7 +860,14 @@ public static class JournalEndpoints
                     fiscalPeriodId = reader.GetGuid(6),
                     periodCode = reader.GetString(7),
                     debitTotal = reader.GetString(8),
-                    creditTotal = reader.GetString(9),
+                     createdAt = reader.GetFieldValue<DateTimeOffset>(10),
+                     createdBy = reader.GetGuid(11),
+                     submittedBy = reader.IsDBNull(12) ? (Guid?)null : reader.GetGuid(12),
+                     submittedAt = reader.IsDBNull(13) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(13),
+                     approvedBy = reader.IsDBNull(14) ? (Guid?)null : reader.GetGuid(14),
+                     approvedAt = reader.IsDBNull(15) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(15),
+                     postedBy = reader.IsDBNull(16) ? (Guid?)null : reader.GetGuid(16),
+                     postedAt = reader.IsDBNull(17) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(17)
                     createdAt = reader.GetFieldValue<DateTimeOffset>(10)
                 });
             }
