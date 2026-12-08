@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import AccountsWorkspace from "./AccountsWorkspace";
 import JournalWorkspace from "./JournalWorkspace";
+import YearEndClosingWorkspace from "./YearEndClosingWorkspace";
 import LedgerWorkspace from "./LedgerWorkspace";
 
-type ModuleKey = "overview" | "accounts" | "journals" | "ledger" | "treasury" | "inventory" | "production" | "reports" | "audit";
+type ModuleKey = "overview" | "accounts" | "journals" | "ledger" | "treasury" | "inventory" | "production" | "reports" | "audit" | "yearEnd";
 const modules: { key: ModuleKey; label: string; icon: string; status: string }[] = [
   { key: "overview", label: "نمای کلی", icon: "◫", status: "نمایش" },
   { key: "accounts", label: "کدینگ حساب‌ها", icon: "▤", status: "متصل به API" },
   { key: "journals", label: "ثبت اسناد حسابداری", icon: "▧", status: "متصل به API" },
+  { key: "yearEnd", label: "بستن سال و افتتاحیه", icon: "◷", status: "متصل به API" },
   { key: "ledger", label: "دفتر کل و تراز آزمایشی", icon: "▥", status: "متصل به API" },
   { key: "treasury", label: "خزانه و بانک", icon: "⇄", status: "در دست توسعه" },
   { key: "inventory", label: "انبار و کالا", icon: "▦", status: "در دست توسعه" },
@@ -67,6 +69,7 @@ export default function App() {
       </>}
       {active === "accounts" && <AccountsWorkspace />}
       {active === "journals" && <JournalWorkspace />}
+      {active === "yearEnd" && <YearEndClosingWorkspace />}
       {active === "ledger" && <LedgerWorkspace />}
       {active !== "overview" && active !== "accounts" && active !== "journals" && active !== "ledger" && <section className="panel coming"><div className="coming-icon">{selected.icon}</div><h2>ماژول {selected.label}</h2><span className="tag">در دست توسعه</span><p>ساختار این بخش در نقشه راه سامانه قرار دارد. تا زمان تکمیل منطق کسب‌وکار، API، کنترل دسترسی و آزمون‌ها، عملیات واقعی در این قسمت فعال نیست.</p><button onClick={()=>setActive("overview")}>بازگشت به داشبورد</button></section>}
       <footer className="footer"><span>سامانه مالی و جامع هوشمند</span><span>{window.location.hostname.endsWith("github.io") ? "پیش‌نمایش ایستا · GitHub Pages" : "اجرای محلی Docker · کدینگ متصل به API"}</span></footer>
