@@ -844,9 +844,9 @@ public static class JournalEndpoints
               LEFT JOIN journal_lines l
                 ON l.tenant_id=j.tenant_id AND l.company_id=j.company_id AND l.journal_entry_id=j.id
              WHERE j.tenant_id=@tenant AND j.company_id=@company
-               AND (@status IS NULL OR j.entry_status=@status)
+               AND (@status::text IS NULL OR j.entry_status=@status)
                AND (
-                    @search IS NULL
+                    @search::text IS NULL
                     OR j.entry_number ILIKE @search
                     OR j.description ILIKE @search
                     OR EXISTS (
