@@ -10,7 +10,7 @@ type JournalSummary = {
 type JournalDetail = {
   journal:{
     id:string; entryNumber:string; entryDate:string; currency:string; status:string;
-    description:string; createdBy:string; submittedBy:string|null; submittedAt:string|null;
+    description:string; createdBy:string; createdAt:string; submittedBy:string|null; submittedAt:string|null;
     approvedBy:string|null; approvedAt:string|null; postedBy:string|null; postedAt:string|null;
   };
   lines:{lineNumber:number;accountCode:string;accountName:string;debit:string;credit:string;description:string}[];
@@ -90,7 +90,7 @@ export default function JournalApprovalInbox(){
     {selected&&<section className="approval-detail">
       <div className="journal-list-heading"><div><h4>بررسی سند {selected.journal.entryNumber}</h4><p>شناسه: <code dir="ltr">{selected.journal.id}</code></p></div><button className="secondary-button" type="button" onClick={()=>setSelected(null)}>بستن</button></div>
       <div className="approval-timeline">
-        <div><small>ایجادکننده</small><strong dir="ltr">{actor(selected.journal.createdBy)}</strong><span>{time(selected.journal.entryDate)}</span></div>
+        <div><small>ایجادکننده</small><strong dir="ltr">{actor(selected.journal.createdBy)}</strong><span>{time(selected.journal.createdAt)}</span></div>
         <div><small>ارسال‌کننده</small><strong dir="ltr">{actor(selected.journal.submittedBy)}</strong><span>{time(selected.journal.submittedAt)}</span></div>
         <div><small>تأییدکننده</small><strong dir="ltr">{actor(selected.journal.approvedBy)}</strong><span>{time(selected.journal.approvedAt)}</span></div>
         <div><small>ثبت‌کننده دفتر کل</small><strong dir="ltr">{actor(selected.journal.postedBy)}</strong><span>{time(selected.journal.postedAt)}</span></div>
