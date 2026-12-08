@@ -67,3 +67,22 @@
 .reconciliation-flags{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;color:#557267;font-size:10px}
 @media(max-width:700px){.year-end-workspace .year-end-grid,.reconciliation-metrics{grid-template-columns:1fr 1fr}.year-end-workspace .year-end-grid .wide-field{grid-column:auto}.year-end-actions{align-items:stretch}.year-end-actions button{flex:1 1 45%}}
 @media(max-width:480px){.year-end-workspace .year-end-grid,.reconciliation-metrics{grid-template-columns:1fr}}
+
+
+.approval-toolbar{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:15px 0}
+.approval-toolbar label{display:grid;gap:6px;min-width:190px;color:#61736c;font-size:11px}
+.approval-toolbar select{padding:9px 11px;border:1px solid #dce7e2;border-radius:8px;background:#fff;color:#294441;font:inherit;font-size:12px}
+.approval-toolbar .tag{margin-bottom:2px}
+.approval-inbox .actor-cell{max-width:145px;overflow-wrap:anywhere;direction:ltr;text-align:left;font-size:9px}
+.approval-detail{margin-top:18px;padding:15px;border:1px solid #dce9e3;border-radius:10px;background:#fbfdfc;display:grid;gap:13px}
+.approval-detail .journal-list-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.approval-detail .journal-list-heading h4{margin:0 0 5px;color:#294441;font-size:13px}
+.approval-detail .journal-list-heading p{margin:0;color:#7c8d86;font-size:10px;overflow-wrap:anywhere}
+.approval-timeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.approval-timeline div{min-width:0;padding:11px;border:1px solid #e8efeb;border-radius:8px;background:#fff;display:grid;gap:7px}
+.approval-timeline small{color:#71847c;font-size:10px}
+.approval-timeline strong{font-size:10px;overflow-wrap:anywhere;color:#294441}
+.approval-timeline span{color:#89978f;font-size:9px}
+.approval-description{margin:0;color:#667970;font-size:11px}
+@media(max-width:720px){.approval-timeline{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){.approval-timeline{grid-template-columns:1fr}.approval-toolbar label{width:100%}}
