@@ -860,6 +860,7 @@ public static class JournalEndpoints
                     fiscalPeriodId = reader.GetGuid(6),
                     periodCode = reader.GetString(7),
                     debitTotal = reader.GetString(8),
+                    creditTotal = reader.GetString(9),
                      createdAt = reader.GetFieldValue<DateTimeOffset>(10),
                      createdBy = reader.GetGuid(11),
                      submittedBy = reader.IsDBNull(12) ? (Guid?)null : reader.GetGuid(12),
