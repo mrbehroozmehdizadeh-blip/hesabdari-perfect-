@@ -113,3 +113,12 @@
 .cash-position .account-connection{align-items:end}
 .cash-position .ledger-summary{margin:18px 0}
 .cash-position table{min-width:1050px}
+
+/* Business partners and treasury register */
+.partner-treasury .bank-section{margin-top:18px;padding-top:16px;border-top:1px solid #e8efeb}
+.partner-treasury .bank-section h4{margin:0 0 12px;color:#294441;font-size:13px}
+.partner-treasury .bank-section .table-wrap{margin-top:13px}
+.partner-treasury .bank-section td select{max-width:155px;padding:7px;border:1px solid #dce7e2;border-radius:7px;background:#fff;color:#294441;font:inherit;font-size:10px}
+.partner-treasury .account-form-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:900px){.partner-treasury .account-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.partner-treasury .account-form-grid{grid-template-columns:1fr}}
