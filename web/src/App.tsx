@@ -7,8 +7,9 @@ import LedgerWorkspace from "./LedgerWorkspace";
 import BankReconciliationWorkspace from "./BankReconciliationWorkspace";
 import BankRulesWorkspace from "./BankRulesWorkspace";
 import CashPositionWorkspace from "./CashPositionWorkspace";
+import BusinessPartnerTreasuryWorkspace from "./BusinessPartnerTreasuryWorkspace";
 
-type ModuleKey = "overview" | "accounts" | "journals" | "ledger" | "treasury" | "inventory" | "production" | "reports" | "audit" | "yearEnd" | "approvals" | "bank" | "bankRules" | "cashPosition";
+type ModuleKey = "overview" | "accounts" | "journals" | "ledger" | "treasury" | "inventory" | "production" | "reports" | "audit" | "yearEnd" | "approvals" | "bank" | "bankRules" | "cashPosition" | "partnersTreasury";
 const modules: { key: ModuleKey; label: string; icon: string; status: string }[] = [
   { key: "overview", label: "نمای کلی", icon: "◫", status: "نمایش" },
   { key: "accounts", label: "کدینگ حساب‌ها", icon: "▤", status: "متصل به API" },
@@ -19,6 +20,7 @@ const modules: { key: ModuleKey; label: string; icon: string; status: string }[]
   { key: "bank", label: "خزانه و مغایرت‌گیری بانکی", icon: "⇄", status: "متصل به API" },
   { key: "bankRules", label: "قواعد دسته‌بندی بانکی", icon: "⌘", status: "متصل به API" },
   { key: "cashPosition", label: "وضعیت نقدینگی", icon: "◉", status: "متصل به API" },
+  { key: "partnersTreasury", label: "طرف حساب‌ها و چک‌ها", icon: "◈", status: "متصل به API" },
   { key: "inventory", label: "انبار و کالا", icon: "▦", status: "در دست توسعه" },
   { key: "production", label: "تولید و بهای تمام‌شده", icon: "⚙", status: "در دست توسعه" },
   { key: "reports", label: "گزارش‌های مدیریتی", icon: "▥", status: "در دست توسعه" },
@@ -82,7 +84,8 @@ export default function App() {
       {active === "bank" && <BankReconciliationWorkspace />}
       {active === "bankRules" && <BankRulesWorkspace />}
       {active === "cashPosition" && <CashPositionWorkspace />}
-      {active !== "overview" && active !== "accounts" && active !== "journals" && active !== "approvals" && active !== "ledger" && active !== "bank" && active !== "bankRules" && active !== "cashPosition" && <section className="panel coming"><div className="coming-icon">{selected.icon}</div><h2>ماژول {selected.label}</h2><span className="tag">در دست توسعه</span><p>ساختار این بخش در نقشه راه سامانه قرار دارد. تا زمان تکمیل منطق کسب‌وکار، API، کنترل دسترسی و آزمون‌ها، عملیات واقعی در این قسمت فعال نیست.</p><button onClick={()=>setActive("overview")}>بازگشت به داشبورد</button></section>}
+      {active === "partnersTreasury" && <BusinessPartnerTreasuryWorkspace />}
+      {active !== "overview" && active !== "accounts" && active !== "journals" && active !== "approvals" && active !== "ledger" && active !== "bank" && active !== "bankRules" && active !== "cashPosition" && active !== "partnersTreasury" && <section className="panel coming"><div className="coming-icon">{selected.icon}</div><h2>ماژول {selected.label}</h2><span className="tag">در دست توسعه</span><p>ساختار این بخش در نقشه راه سامانه قرار دارد. تا زمان تکمیل منطق کسب‌وکار، API، کنترل دسترسی و آزمون‌ها، عملیات واقعی در این قسمت فعال نیست.</p><button onClick={()=>setActive("overview")}>بازگشت به داشبورد</button></section>}
       <footer className="footer"><span>سامانه مالی و جامع هوشمند</span><span>{window.location.hostname.endsWith("github.io") ? "پیش‌نمایش ایستا · GitHub Pages" : "اجرای محلی Docker · کدینگ متصل به API"}</span></footer>
     </main>
   </div>;
