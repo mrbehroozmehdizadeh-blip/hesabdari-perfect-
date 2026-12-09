@@ -108,3 +108,8 @@
 .bank-rules .bank-adjustment-form{margin-top:16px;padding:16px;border:1px solid #dce7e2;border-radius:12px;background:#f8fbf9}
 .bank-rules .bank-adjustment-form h4{margin:0 0 10px}
 @media(max-width:600px){.bank-rules .account-form-grid{grid-template-columns:1fr}}
+
+/* Cash position report */
+.cash-position .account-connection{align-items:end}
+.cash-position .ledger-summary{margin:18px 0}
+.cash-position table{min-width:1050px}
