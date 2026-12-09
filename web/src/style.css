@@ -113,3 +113,15 @@
 .cash-position .account-connection{align-items:end}
 .cash-position .ledger-summary{margin:18px 0}
 .cash-position table{min-width:1050px}
+
+
+/* Cheque register and due-date operations */
+.check-register .bank-section{margin-top:20px;padding-top:16px;border-top:1px solid #e8efeb}
+.check-register .bank-section h4{margin:0 0 12px;color:#294441;font-size:13px}
+.check-register table{min-width:1050px}
+.check-register .check-actions{display:flex;flex-wrap:wrap;gap:6px;min-width:170px}
+.check-register .check-actions button{font-size:11px;padding:6px 9px}
+.check-register .check-history{margin-top:12px;padding:12px 14px;border:1px solid #dce7e2;border-radius:10px;background:#f8fbf9}
+.check-register .check-history strong{display:block;margin-bottom:8px}
+.check-register .check-history p{margin:4px 0;font-size:12px;line-height:1.8;color:#52655e}
+@media(max-width:600px){.check-register .account-form-grid{grid-template-columns:1fr}}
