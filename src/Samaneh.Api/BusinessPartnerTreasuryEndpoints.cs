@@ -14,7 +14,7 @@ public static class BusinessPartnerTreasuryEndpoints
    await using var cmd=new NpgsqlCommand("""
     SELECT id,partner_code,display_name,partner_type,national_id,economic_code,phone,email,address,is_active
       FROM business_partners WHERE tenant_id=@t AND company_id=@c
-       AND (@q IS NULL OR partner_code ILIKE @pattern OR display_name ILIKE @pattern OR coalesce(national_id,'') ILIKE @pattern)
+       AND (@q::text IS NULL OR partner_code ILIKE @pattern OR display_name ILIKE @pattern OR coalesce(national_id,'') ILIKE @pattern)
      ORDER BY display_name,id LIMIT 250
     """,c,tx);
    cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);
