@@ -109,7 +109,7 @@ public static class CheckRegisterEndpoints
             string.IsNullOrWhiteSpace(counterparty) || counterparty.Length > 200 ||
             bankName.Length > 160 || description.Length > 500 ||
             currency is null || currency.Length != 3 || currency.Any(ch => ch < 'A' || ch > 'Z') ||
-            input.Amount <= 0 || input.DueDate < input.IssueDate)
+            input.Amount <= 0 || input.Amount > 99999999999999999999.99999999m || decimal.Round(input.Amount, 8) != input.Amount ||\n            input.IssueDate == default || input.DueDate == default || input.DueDate < input.IssueDate)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["instrument"] = ["مشخصات چک، مبلغ، ارز یا تاریخ‌ها معتبر نیستند."] });
 
         var initialStatus = direction == "RECEIVED" ? "RECEIVED" : "ISSUED";

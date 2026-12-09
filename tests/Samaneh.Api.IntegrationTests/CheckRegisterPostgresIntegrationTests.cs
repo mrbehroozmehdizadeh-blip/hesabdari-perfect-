@@ -89,7 +89,7 @@ public sealed class CheckRegisterPostgresIntegrationTests : IAsyncLifetime
             Assert.Equal("RECEIVED", payload.RootElement.GetProperty("status").GetString());
         }
 
-        using (var list = await _client.GetAsync(route + "?direction=RECEIVED"))
+        using (var list = await _client.GetAsync(route + "?direction=RECEIVED&asOf=2026-12-15"))
         {
             Assert.Equal(HttpStatusCode.OK, list.StatusCode);
             using var payload = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
