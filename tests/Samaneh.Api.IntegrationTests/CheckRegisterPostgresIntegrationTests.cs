@@ -95,6 +95,7 @@ public sealed class CheckRegisterPostgresIntegrationTests : IAsyncLifetime
             using var payload = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
             Assert.Contains(payload.RootElement.GetProperty("items").EnumerateArray(),
                 row => row.GetProperty("id").GetGuid() == id);
+            Assert.Equal(1, payload.RootElement.GetProperty("summary").GetProperty("dueNextSevenDays").GetInt64());
         }
 
         using (var deposited = await _client.PatchAsJsonAsync(route + id + "/status", new { status = "DEPOSITED", note = "واگذاری" }))
