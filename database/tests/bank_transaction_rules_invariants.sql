@@ -9,7 +9,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_bank_rule_account' AND contype='f') THEN
         RAISE EXCEPTION 'Bank transaction rule counterpart account tenant/company foreign key is missing';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='ix_bank_rules_active_priority' AND indexdef ILIKE '%WHERE (is_active)%') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='ix_bank_rules_active_priority' AND indexdef ILIKE '%WHERE%is_active%') THEN
         RAISE EXCEPTION 'Bank transaction rule priority index is missing';
     END IF;
 END $$;

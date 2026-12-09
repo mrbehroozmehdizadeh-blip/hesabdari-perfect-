@@ -100,3 +100,11 @@
 .bank-reconciliation .bank-adjustment-form{margin-top:16px;padding:16px;border:1px solid #dce7e2;border-radius:12px;background:#f8fbf9}
 .bank-reconciliation .bank-adjustment-form h4{margin:0 0 10px;color:#294441}
 .bank-reconciliation .bank-adjustment-form p{font-size:12px;color:#61736c;line-height:1.8}
+
+/* Bank transaction rule management and controlled draft preparation */
+.bank-rules .bank-section{margin-top:20px;padding-top:16px;border-top:1px solid #e8efeb}
+.bank-rules .bank-section h4{margin:0 0 12px;color:#294441;font-size:13px}
+.bank-rules table{min-width:920px}
+.bank-rules .bank-adjustment-form{margin-top:16px;padding:16px;border:1px solid #dce7e2;border-radius:12px;background:#f8fbf9}
+.bank-rules .bank-adjustment-form h4{margin:0 0 10px}
+@media(max-width:600px){.bank-rules .account-form-grid{grid-template-columns:1fr}}
