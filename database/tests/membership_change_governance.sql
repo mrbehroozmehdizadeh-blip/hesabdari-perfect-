@@ -3,8 +3,8 @@ BEGIN;
 
 DO $$
 BEGIN
-    IF (SELECT count(*) FROM authorization_permissions) <> 25 THEN
-        RAISE EXCEPTION 'Expected 25 permissions after bank permission catalog extension';
+    IF (SELECT count(*) FROM authorization_permissions) <> 27 THEN
+        RAISE EXCEPTION 'Expected 27 permissions after check register permission extension';
     END IF;
 
     IF NOT EXISTS (
