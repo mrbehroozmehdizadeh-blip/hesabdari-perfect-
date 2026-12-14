@@ -950,19 +950,21 @@ public static class JournalEndpoints
                     WHEN j.source_bank_statement_line_id IS NOT NULL THEN 'BANK_STATEMENT_LINE'
                     WHEN j.source_inventory_document_id IS NOT NULL THEN 'INVENTORY_DOCUMENT'
                     WHEN j.source_fixed_asset_event_id IS NOT NULL THEN 'FIXED_ASSET_EVENT'
+                    WHEN j.source_cost_transaction_id IS NOT NULL THEN 'COST_TRANSACTION'
+                    WHEN j.source_cost_allocation_batch_id IS NOT NULL THEN 'COST_ALLOCATION_BATCH'
                     ELSE 'MANUAL' END,
                 'sourceId', COALESCE(j.source_invoice_id,j.source_invoice_settlement_id,
-                                     j.source_treasury_instrument_id,j.source_bank_statement_line_id,j.source_inventory_document_id,j.source_fixed_asset_event_id),
-                'documentNumber', COALESCE(i.invoice_number,si.invoice_number,ti.instrument_number,bs.statement_reference,inv.document_number,fae.document_number),
-                'documentType', COALESCE(i.invoice_type,si.invoice_type,ti.instrument_type,inv.document_type,fae.event_type),
-                'documentDate', COALESCE(i.invoice_date,si.invoice_date,ti.issue_date,bl.transaction_date,inv.document_date,fae.event_date),
+                                     j.source_treasury_instrument_id,j.source_bank_statement_line_id,j.source_inventory_document_id,j.source_fixed_asset_event_id,j.source_cost_transaction_id,j.source_cost_allocation_batch_id),
+                'documentNumber', COALESCE(i.invoice_number,si.invoice_number,ti.instrument_number,bs.statement_reference,inv.document_number,fae.document_number,ctx.transaction_number,cab.batch_number),
+                'documentType', COALESCE(i.invoice_type,si.invoice_type,ti.instrument_type,inv.document_type,fae.event_type,CASE WHEN ctx.id IS NOT NULL THEN 'COST_TRANSACTION' WHEN cab.id IS NOT NULL THEN 'COST_ALLOCATION' END),
+                'documentDate', COALESCE(i.invoice_date,si.invoice_date,ti.issue_date,bl.transaction_date,inv.document_date,fae.event_date,ctx.transaction_date,cfp.starts_on),
                 'dueDate', COALESCE(i.due_date,si.due_date,ti.due_date),
-                'amount', COALESCE(i.grand_total, s.amount, ti.amount, bl.amount,(SELECT sum(m.extended_cost) FROM inventory_stock_movements m WHERE m.tenant_id=inv.tenant_id AND m.company_id=inv.company_id AND m.document_id=inv.id),fae.amount)::numeric(28,8)::text,
+                'amount', COALESCE(i.grand_total, s.amount, ti.amount, bl.amount,(SELECT sum(m.extended_cost) FROM inventory_stock_movements m WHERE m.tenant_id=inv.tenant_id AND m.company_id=inv.company_id AND m.document_id=inv.id),fae.amount,ctx.amount,cab.total_amount)::numeric(28,8)::text,
                 'currency', COALESCE(i.currency_code,si.currency_code,ti.currency_code,ba.currency_code,co.functional_currency),
-                'counterparty', COALESCE(ip.display_name,sip.display_name,tp.display_name,fas.asset_name),
-                'reference', COALESCE(s.reference,ti.instrument_number,bl.bank_reference,fae.document_number,''),
-                'status', COALESCE(ti.instrument_status,CASE WHEN bl.id IS NOT NULL THEN 'IMPORTED' END,inv.document_status,CASE WHEN fae.id IS NOT NULL THEN 'RECORDED' END),
-                'description', COALESCE(i.description,si.description,ti.description,bl.description,inv.description,fae.description,fas.asset_name,''),
+                'counterparty', COALESCE(ip.display_name,sip.display_name,tp.display_name,fas.asset_name,ctc.center_name,csrc.center_name),
+                'reference', COALESCE(s.reference,ti.instrument_number,bl.bank_reference,fae.document_number,ctx.transaction_number,cab.batch_number,''),
+                'status', COALESCE(ti.instrument_status,CASE WHEN bl.id IS NOT NULL THEN 'IMPORTED' END,inv.document_status,CASE WHEN fae.id IS NOT NULL OR ctx.id IS NOT NULL OR cab.id IS NOT NULL THEN 'RECORDED' END),
+                'description', COALESCE(i.description,si.description,ti.description,bl.description,inv.description,fae.description,fas.asset_name,ctx.description,CASE WHEN cab.id IS NOT NULL THEN 'تخصیص سربار بین مراکز هزینه' END,''),
                 'bankName', COALESCE(ti.bank_name,ba.bank_name),
                 'bankAccountTitle', ba.account_title
             )::text
@@ -991,6 +993,11 @@ public static class JournalEndpoints
                 ON inv.tenant_id=j.tenant_id AND inv.company_id=j.company_id AND inv.id=j.source_inventory_document_id
               LEFT JOIN fixed_asset_events fae ON fae.tenant_id=j.tenant_id AND fae.company_id=j.company_id AND fae.id=j.source_fixed_asset_event_id
               LEFT JOIN fixed_assets fas ON fas.tenant_id=fae.tenant_id AND fas.company_id=fae.company_id AND fas.id=fae.asset_id
+              LEFT JOIN cost_transactions ctx ON ctx.tenant_id=j.tenant_id AND ctx.company_id=j.company_id AND ctx.id=j.source_cost_transaction_id
+              LEFT JOIN cost_centers ctc ON ctc.tenant_id=ctx.tenant_id AND ctc.company_id=ctx.company_id AND ctc.id=ctx.cost_center_id
+              LEFT JOIN cost_allocation_batches cab ON cab.tenant_id=j.tenant_id AND cab.company_id=j.company_id AND cab.id=j.source_cost_allocation_batch_id
+              LEFT JOIN cost_centers csrc ON csrc.tenant_id=cab.tenant_id AND csrc.company_id=cab.company_id AND csrc.id=cab.source_cost_center_id
+              LEFT JOIN fiscal_periods cfp ON cfp.tenant_id=cab.tenant_id AND cfp.company_id=cab.company_id AND cfp.id=cab.fiscal_period_id
               LEFT JOIN companies co ON co.tenant_id=j.tenant_id AND co.id=j.company_id
              WHERE j.tenant_id=@tenant AND j.company_id=@company AND j.id=@id
             """, c, tx);
