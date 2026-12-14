@@ -117,7 +117,7 @@ DECLARE t text;
 BEGIN
  FOREACH t IN ARRAY ARRAY['inventory_warehouses','inventory_items','inventory_documents','inventory_document_lines','inventory_stock_balances','inventory_stock_movements'] LOOP
   EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
-  EXECUTE format('CREATE POLICY tenant_isolation_%I ON %I USING(tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK(tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid)',t,t);
+  EXECUTE format('CREATE POLICY %I ON %I USING(tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK(tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid)','tenant_isolation_'||t,t);
  END LOOP;
 END $$;
 
@@ -156,5 +156,4 @@ BEGIN RAISE EXCEPTION 'Inventory stock movements are append-only'; END $$;
 CREATE TRIGGER trg_inventory_movement_append_only BEFORE UPDATE OR DELETE ON inventory_stock_movements
  FOR EACH ROW EXECUTE FUNCTION reject_inventory_movement_mutation();
 
-INSERT INTO schema_migrations(version) VALUES('0032_inventory_stock_ledger') ON CONFLICT DO NOTHING;
 COMMIT;
