@@ -80,6 +80,7 @@ CREATE TABLE inventory_document_lines(
  CONSTRAINT fk_inventory_line_document FOREIGN KEY(tenant_id,company_id,document_id) REFERENCES inventory_documents(tenant_id,company_id,id),
  CONSTRAINT fk_inventory_line_item FOREIGN KEY(tenant_id,company_id,item_id) REFERENCES inventory_items(tenant_id,company_id,id),
  CONSTRAINT uq_inventory_line_number UNIQUE(tenant_id,company_id,document_id,line_number),
+ CONSTRAINT uq_inventory_document_line_id UNIQUE(tenant_id,company_id,document_id,id),
  CONSTRAINT ck_inventory_line_number CHECK(line_number>0),
  CONSTRAINT ck_inventory_line_values CHECK(quantity>0 AND unit_cost>=0)
 );
@@ -105,9 +106,10 @@ CREATE TABLE inventory_stock_movements(
  CONSTRAINT fk_inventory_movement_warehouse FOREIGN KEY(tenant_id,company_id,warehouse_id) REFERENCES inventory_warehouses(tenant_id,company_id,id),
  CONSTRAINT fk_inventory_movement_item FOREIGN KEY(tenant_id,company_id,item_id) REFERENCES inventory_items(tenant_id,company_id,id),
  CONSTRAINT fk_inventory_movement_document FOREIGN KEY(tenant_id,company_id,document_id) REFERENCES inventory_documents(tenant_id,company_id,id),
- CONSTRAINT fk_inventory_movement_line FOREIGN KEY(tenant_id,company_id,document_line_id) REFERENCES inventory_document_lines(tenant_id,company_id,id),
+ CONSTRAINT fk_inventory_movement_line FOREIGN KEY(tenant_id,company_id,document_id,document_line_id) REFERENCES inventory_document_lines(tenant_id,company_id,document_id,id),
  CONSTRAINT ck_inventory_movement_type CHECK(movement_type IN ('RECEIPT','ISSUE','TRANSFER_IN','TRANSFER_OUT')),
- CONSTRAINT ck_inventory_movement_values CHECK(quantity_delta<>0 AND unit_cost>=0 AND extended_cost>=0)
+ CONSTRAINT ck_inventory_movement_values CHECK(quantity_delta<>0 AND unit_cost>=0 AND extended_cost>=0),
+ CONSTRAINT ck_inventory_movement_direction CHECK((movement_type IN ('RECEIPT','TRANSFER_IN') AND quantity_delta>0) OR (movement_type IN ('ISSUE','TRANSFER_OUT') AND quantity_delta<0))
 );
 CREATE INDEX ix_inventory_movements_item_date ON inventory_stock_movements(tenant_id,company_id,item_id,occurred_at);
 CREATE INDEX ix_inventory_movements_document ON inventory_stock_movements(tenant_id,company_id,document_id);
