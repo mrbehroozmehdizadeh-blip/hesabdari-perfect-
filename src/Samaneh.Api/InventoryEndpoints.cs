@@ -77,7 +77,7 @@ public static class InventoryEndpoints
  {
   if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
   var number=input.Number?.Trim();var type=input.Type?.Trim().ToUpperInvariant();var description=input.Description?.Trim()??"";
-  if(string.IsNullOrWhiteSpace(number)||number.Length>60||type is not("RECEIPT" or "ISSUE" or "TRANSFER")||input.Lines is null||input.Lines.Count is <1 or >500||description.Length>500)
+  if(string.IsNullOrWhiteSpace(number)||number.Length>60||type is not ("RECEIPT" or "ISSUE" or "TRANSFER")||input.SourceWarehouseId==Guid.Empty||input.DocumentDate==default||input.Lines is null||input.Lines.Count is <1 or >500||description.Length>500)
    return Results.ValidationProblem(new Dictionary<string,string[]>{{"document",["سربرگ سند یا تعداد ردیف‌ها معتبر نیست."]}});
   if((type=="TRANSFER"&&(!input.DestinationWarehouseId.HasValue||input.DestinationWarehouseId==input.SourceWarehouseId))||(type!="TRANSFER"&&input.DestinationWarehouseId.HasValue))
    return Results.ValidationProblem(new Dictionary<string,string[]>{{"destinationWarehouseId",["انبار مقصد فقط برای انتقال و متفاوت از انبار مبدأ الزامی است."]}});
