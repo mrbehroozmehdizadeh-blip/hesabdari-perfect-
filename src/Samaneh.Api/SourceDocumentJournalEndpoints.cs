@@ -47,12 +47,12 @@ public static class SourceDocumentJournalEndpoints
         if (type == "SALE")
         {
             lines.Add(new(input.CounterpartyAccountId, total, 0m, "حساب دریافتنی فاکتور فروش", input.CounterpartyFixedDetailId, input.CounterpartyDimensionIds));
-            if (net > 0) lines.Add(new(input.OperatingAccountId, 0m, net, "درآمد خالص فروش", input.OperatingFixedDetailId, input.OperatingDimensionIds));
+            if (net > 0) lines.Add(new(input.OperatingAccountId ?? Guid.Empty, 0m, net, "درآمد خالص فروش", input.OperatingFixedDetailId, input.OperatingDimensionIds));
             if (tax > 0) lines.Add(new(input.TaxAccountId ?? Guid.Empty, 0m, tax, "مالیات و عوارض فروش", input.TaxFixedDetailId, input.TaxDimensionIds));
         }
         else
         {
-            if (net > 0) lines.Add(new(input.OperatingAccountId, net, 0m, "خرید یا هزینه خالص", input.OperatingFixedDetailId, input.OperatingDimensionIds));
+            if (net > 0) lines.Add(new(input.OperatingAccountId ?? Guid.Empty, net, 0m, "خرید یا هزینه خالص", input.OperatingFixedDetailId, input.OperatingDimensionIds));
             if (tax > 0) lines.Add(new(input.TaxAccountId ?? Guid.Empty, tax, 0m, "مالیات ارزش افزوده خرید", input.TaxFixedDetailId, input.TaxDimensionIds));
             lines.Add(new(input.CounterpartyAccountId, 0m, total, "حساب پرداختنی فاکتور خرید", input.CounterpartyFixedDetailId, input.CounterpartyDimensionIds));
         }
@@ -65,7 +65,7 @@ public static class SourceDocumentJournalEndpoints
         {
             [input.CounterpartyAccountId] = type == "SALE" ? "ASSET" : "LIABILITY"
         };
-        if (net > 0) expected[input.OperatingAccountId] = type == "SALE" ? "REVENUE" : "EXPENSE";
+        if (net > 0) expected[input.OperatingAccountId ?? Guid.Empty] = type == "SALE" ? "REVENUE" : "EXPENSE";
         if (tax > 0) expected[input.TaxAccountId!.Value] = type == "SALE" ? "LIABILITY" : "ASSET";
         var result = await CreateSourceDraft(c, tx, tenant, companyId, actor, input.FiscalPeriodId,
             input.EntryNumber, input.EntryDate ?? invoiceDate, currency, $"سند حسابداری فاکتور {type} #{invoiceId}",
@@ -376,7 +376,7 @@ public static class SourceDocumentJournalEndpoints
     }
     private sealed record SourceLine(Guid AccountId,decimal Debit,decimal Credit,string Description,Guid? FixedDetailId=null,List<Guid>? DimensionIds=null);
 }
-public sealed record InvoiceDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid OperatingAccountId,Guid? TaxAccountId,
+public sealed record InvoiceDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid? OperatingAccountId,Guid? TaxAccountId,
  Guid? CounterpartyFixedDetailId=null,List<Guid>? CounterpartyDimensionIds=null,Guid? OperatingFixedDetailId=null,List<Guid>? OperatingDimensionIds=null,
  Guid? TaxFixedDetailId=null,List<Guid>? TaxDimensionIds=null);
 public sealed record SettlementDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid CashOrBankAccountId,
