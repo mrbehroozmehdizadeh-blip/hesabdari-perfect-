@@ -65,7 +65,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci-test-password
           AUTHENTICATION_SIGNING_KEY: ci-only-signing-key-with-at-least-32-bytes
-          POSTGRES_HOST_PORT: 55432
+          POSTGRES_HOST_PORT: 0
         run: |
           docker compose up --build -d
           for attempt in $(seq 1 45); do
