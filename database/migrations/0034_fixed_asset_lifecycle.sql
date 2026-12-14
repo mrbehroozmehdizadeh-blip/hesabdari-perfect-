@@ -93,7 +93,7 @@ CREATE TRIGGER trg_fixed_asset_event_guard BEFORE INSERT OR UPDATE OR DELETE ON 
 
 CREATE OR REPLACE FUNCTION guard_fixed_asset_mapping()
 RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE cls varchar(12); detail varchar(10); aid uuid; expected varchar(12);
+DECLARE cls varchar(12); detail varchar(10); normal varchar(6); aid uuid; expected varchar(12); expected_balance varchar(6);
 BEGIN
  FOREACH aid IN ARRAY ARRAY[NEW.asset_account_id,NEW.accumulated_depreciation_account_id,NEW.depreciation_expense_account_id,NEW.impairment_allowance_account_id,NEW.impairment_expense_account_id,NEW.disposal_gain_account_id,NEW.disposal_loss_account_id]
  LOOP
@@ -101,9 +101,10 @@ BEGIN
    WHEN aid IN(NEW.asset_account_id,NEW.accumulated_depreciation_account_id,NEW.impairment_allowance_account_id) THEN 'ASSET'
    WHEN aid=NEW.depreciation_expense_account_id OR aid=NEW.impairment_expense_account_id OR aid=NEW.disposal_loss_account_id THEN 'EXPENSE'
    ELSE 'REVENUE' END;
-  SELECT account_class,detail_mode INTO cls,detail FROM accounts
+  expected_balance:=CASE WHEN aid IN(NEW.accumulated_depreciation_account_id,NEW.impairment_allowance_account_id,NEW.disposal_gain_account_id) THEN 'CREDIT' ELSE 'DEBIT' END;
+  SELECT account_class,detail_mode,normal_balance INTO cls,detail,normal FROM accounts
    WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id AND id=aid AND is_active AND is_postable;
-  IF cls IS DISTINCT FROM expected OR detail IS DISTINCT FROM 'NONE' THEN
+  IF cls IS DISTINCT FROM expected OR detail IS DISTINCT FROM 'NONE' OR normal IS DISTINCT FROM expected_balance THEN
    RAISE EXCEPTION 'Fixed asset mappings require active postable accounts of the correct class with no mandatory detail';
   END IF;
  END LOOP;
