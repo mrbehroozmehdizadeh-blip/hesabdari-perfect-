@@ -9,6 +9,12 @@ INSERT INTO authorization_permissions(permission_code,description) VALUES
  ('TREASURY_MANAGE','ثبت چک و تغییر وضعیت اسناد خزانه')
 ON CONFLICT (permission_code) DO NOTHING;
 
+-- Keep the administrator's catalog grant complete as new permissions are introduced.
+INSERT INTO role_permissions(role_code,permission_code)
+SELECT 'FINANCE_ADMIN',permission_code FROM authorization_permissions
+WHERE permission_code IN ('PARTNERS_READ','PARTNERS_MANAGE','TREASURY_READ','TREASURY_MANAGE')
+ON CONFLICT DO NOTHING;
+
 INSERT INTO role_permissions(role_code,permission_code) VALUES
  ('FINANCE_VIEWER','PARTNERS_READ'),
  ('FINANCE_VIEWER','TREASURY_READ'),
