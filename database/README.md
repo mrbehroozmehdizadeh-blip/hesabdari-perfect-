@@ -62,3 +62,13 @@ The local Compose database uses a simplified development credential model. Do no
 - Migration 0017 prohibits a membership manager from requesting a role change for their own identity; a second reviewer is required for any target membership change.
 - Migration 0018 stores the reviewer's decision rationale separately from the original request reason. Rejected requests require a non-empty reviewer reason, and the API returns that field in the request queue. Approval rationale remains optional.
 - `database/tests/membership_review_audit_invariants.sql` checks the requester/target separation and review-rationale schema constraints in PostgreSQL CI.
+
+
+## Business partners and treasury instruments (migration 0027)
+- Company-scoped customer/supplier master data is stored in `business_partners`; a partner can be a customer, supplier, or both. Active national IDs and partner codes are unique within a company.
+- `treasury_instruments` records received and payable cheque instruments with exact `numeric(28,8)` amounts, currency, issue date, due date, linked partner, and controlled status.
+- Source instrument details are immutable after creation. Database triggers enforce direction-specific status transitions; status changes are audited.
+- `PARTNERS_READ / PARTNERS_MANAGE` and `TREASURY_READ / TREASURY_MANAGE` permissions are added. Viewer and accountant roles receive least-privilege grants; finance administrators inherit the full catalog.
+- Due-date summaries are grouped by instrument type, status, and currency. Currency amounts are never combined across currencies.
+- This is a cheque register and expected-obligation tracker only. It does not initiate payments, connect to bank payment rails, or create/post journal entries. Journal integration remains a separately approved workflow.
+- Migration and rollback-only invariant tests are included in PostgreSQL CI. Apply migration 0027 after 0026 on a new development database; this is not a production migration instruction.
