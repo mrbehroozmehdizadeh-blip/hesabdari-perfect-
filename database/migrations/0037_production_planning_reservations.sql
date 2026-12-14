@@ -181,7 +181,7 @@ END $$;
 CREATE TRIGGER trg_production_order_material_mutation BEFORE INSERT OR UPDATE OR DELETE ON production_order_materials FOR EACH ROW EXECUTE FUNCTION guard_production_order_material_mutation();
 
 CREATE OR REPLACE FUNCTION guard_production_reservation_transition()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE s varchar(12); expected_warehouse uuid; expected_item uuid; expected_qty numeric(28,8);
 BEGIN
  IF TG_OP='INSERT' THEN
@@ -203,7 +203,7 @@ BEGIN
     IS DISTINCT FROM (OLD.tenant_id,OLD.company_id,OLD.production_order_id,OLD.production_order_material_id,OLD.warehouse_id,OLD.item_id,OLD.reserved_quantity,OLD.created_at)
  THEN RAISE EXCEPTION 'Production reservations are immutable except for release'; END IF;
  RETURN NEW;
-END $;
+END $$;
 CREATE TRIGGER trg_production_reservation_transition BEFORE INSERT OR UPDATE OR DELETE ON production_reservations FOR EACH ROW EXECUTE FUNCTION guard_production_reservation_transition();
 
 CREATE OR REPLACE FUNCTION guard_production_event_append_only()
