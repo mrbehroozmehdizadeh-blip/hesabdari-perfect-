@@ -12,6 +12,9 @@ public static class SourceDocumentJournalEndpoints
         invoices.MapGet("/{invoiceId:guid}/settlements", SettlementList);
         invoices.MapPost("/{invoiceId:guid}/settlements/{settlementId:guid}/accounting-draft", SettlementDraft);
 
+        var inventory = app.MapGroup("/api/companies/{companyId:guid}/inventory/documents").RequireAuthorization();
+        inventory.MapPost("/{documentId:guid}/accounting-draft", InventoryDraft);
+
         var treasury = app.MapGroup("/api/companies/{companyId:guid}/treasury/instruments").RequireAuthorization();
         treasury.MapPost("/{instrumentId:guid}/accounting-draft", TreasuryDraft);
     }
@@ -188,6 +191,44 @@ public static class SourceDocumentJournalEndpoints
         return Results.Ok(new { sourceType = "TREASURY_INSTRUMENT", sourceId = instrumentId, status = "DRAFT" });
     }
 
+    private static async Task<IResult> InventoryDraft(Guid companyId,Guid documentId,InventoryDraftRequest input,
+        ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+    {
+        if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+        await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+        if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct)||
+           !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"JOURNALS_CREATE",ct))return Results.Forbid();
+        string type;DateOnly date;string status;decimal total;string currency;
+        await using(var cmd=new NpgsqlCommand("""
+          SELECT d.document_type,d.document_date,d.document_status,coalesce(sum(m.extended_cost),0),co.functional_currency
+            FROM inventory_documents d JOIN companies co ON co.tenant_id=d.tenant_id AND co.id=d.company_id
+            LEFT JOIN inventory_stock_movements m ON m.tenant_id=d.tenant_id AND m.company_id=d.company_id AND m.document_id=d.id
+           WHERE d.tenant_id=@t AND d.company_id=@c AND d.id=@id
+           GROUP BY d.document_type,d.document_date,d.document_status,co.functional_currency
+          """,c,tx))
+        {cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",documentId);await using var r=await cmd.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();type=r.GetString(0);date=r.GetFieldValue<DateOnly>(1);status=r.GetString(2);total=r.GetDecimal(3);currency=r.GetString(4).Trim();}
+        if(status!="POSTED")return Results.Conflict(new{error="ابتدا سند انبار را قطعی کنید."});
+        if(type=="TRANSFER")return Results.ValidationProblem(new Dictionary<string,string[]>{{"documentType",["انتقال بین انبارهای یک شرکت اثر حسابداری ندارد و سند دفترکل برای آن ساخته نمی‌شود."]}});
+        if(type is not ("RECEIPT" or "ISSUE")||total<=0)return Results.Conflict(new{error="سند فاقد گردش ارزش‌گذاری‌شده معتبر است."});
+        var mappings=new Dictionary<string,Guid>();
+        await using(var cmd=new NpgsqlCommand("SELECT mapping_role,account_id FROM inventory_account_mappings WHERE tenant_id=@t AND company_id=@c",c,tx))
+        {cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);await using var r=await cmd.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))mappings[r.GetString(0)]=r.GetGuid(1);}
+        if(!mappings.TryGetValue("INVENTORY_ASSET",out var asset)||
+           (type=="RECEIPT"&&!mappings.TryGetValue("INVENTORY_RECEIPT_CLEARING",out _))||
+           (type=="ISSUE"&&!mappings.TryGetValue("INVENTORY_COGS",out _)))
+           return Results.Conflict(new{error="اتصال حساب‌های موجودی، واسط رسید و بهای تمام‌شده را در تنظیمات انبار کامل کنید."});
+        var lines=new List<SourceLine>();var expected=new Dictionary<Guid,string>();
+        if(type=="RECEIPT")
+        {var clearing=mappings["INVENTORY_RECEIPT_CLEARING"];lines.Add(new(asset,total,0m,"افزایش موجودی کالا"));lines.Add(new(clearing,0m,total,"حساب واسط رسید کالا"));expected[asset]="ASSET";expected[clearing]="LIABILITY";}
+        else
+        {var cogs=mappings["INVENTORY_COGS"];lines.Add(new(cogs,total,0m,"بهای تمام‌شده کالای خروجی"));lines.Add(new(asset,0m,total,"کاهش موجودی کالا"));expected[cogs]="EXPENSE";expected[asset]="ASSET";}
+        var result=await CreateSourceDraft(c,tx,tenant,companyId,actor,input.FiscalPeriodId,input.EntryNumber,
+            input.EntryDate??date,currency,$"سند حسابداری انبار {type} #{documentId}","INVENTORY_DOCUMENT",documentId,null,null,lines,expected,ct);
+        if(result is not null)return result;
+        Guid journalId;await using(var find=new NpgsqlCommand("SELECT id FROM journal_entries WHERE tenant_id=@t AND company_id=@c AND source_inventory_document_id=@id",c,tx)){find.Parameters.AddWithValue("t",tenant);find.Parameters.AddWithValue("c",companyId);find.Parameters.AddWithValue("id",documentId);journalId=(Guid)(await find.ExecuteScalarAsync(ct)??throw new InvalidOperationException("Inventory source journal draft was not found after creation."));}
+        await tx.CommitAsync(ct);return Results.Ok(new{id=journalId,sourceType="INVENTORY_DOCUMENT",sourceId=documentId,status="DRAFT",amount=total.ToString(System.Globalization.CultureInfo.InvariantCulture)});
+    }
+
     private static async Task<IResult?> CreateSourceDraft(NpgsqlConnection c, NpgsqlTransaction tx, Guid tenant,
         Guid company, Guid actor, Guid periodId, string? entryNumber, DateOnly entryDate, string currency,
         string description, string sourceType, Guid sourceId, Guid? unused1, Guid? unused2,
@@ -286,9 +327,9 @@ public static class SourceDocumentJournalEndpoints
         await using (var insert = new NpgsqlCommand("""
             INSERT INTO journal_entries(id,tenant_id,company_id,fiscal_period_id,entry_number,entry_date,currency_code,
               entry_status,description,idempotency_key,request_fingerprint,created_by,
-              source_invoice_id,source_invoice_settlement_id,source_treasury_instrument_id)
+              source_invoice_id,source_invoice_settlement_id,source_treasury_instrument_id,source_inventory_document_id)
             VALUES(@id,@t,@c,@period,@number,@date,@currency,'DRAFT',@description,@key,@fingerprint,@actor,
-              @invoice,@settlement,@instrument)
+              @invoice,@settlement,@instrument,@inventory)
             """, c, tx))
         {
             insert.Parameters.AddWithValue("id",journalId); insert.Parameters.AddWithValue("t",tenant); insert.Parameters.AddWithValue("c",company);
@@ -299,6 +340,7 @@ public static class SourceDocumentJournalEndpoints
             insert.Parameters.AddWithValue("invoice",sourceType=="INVOICE"?(object)sourceId:DBNull.Value);
             insert.Parameters.AddWithValue("settlement",sourceType=="INVOICE_SETTLEMENT"?(object)sourceId:DBNull.Value);
             insert.Parameters.AddWithValue("instrument",sourceType=="TREASURY_INSTRUMENT"?(object)sourceId:DBNull.Value);
+            insert.Parameters.AddWithValue("inventory",sourceType=="INVENTORY_DOCUMENT"?(object)sourceId:DBNull.Value);
             try { await insert.ExecuteNonQueryAsync(ct); }
             catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
             { return Results.Conflict(new { error = "برای سند منبع یا شماره سند قبلاً پیش‌نویس ثبت شده است." }); }
@@ -383,3 +425,5 @@ public sealed record SettlementDraftRequest(Guid FiscalPeriodId,string? EntryNum
  Guid? CounterpartyFixedDetailId=null,List<Guid>? CounterpartyDimensionIds=null,Guid? CashOrBankFixedDetailId=null,List<Guid>? CashOrBankDimensionIds=null);
 public sealed record TreasuryDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid InstrumentAccountId,
  Guid? CounterpartyFixedDetailId=null,List<Guid>? CounterpartyDimensionIds=null,Guid? InstrumentFixedDetailId=null,List<Guid>? InstrumentDimensionIds=null);
+
+public sealed record InventoryDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate);
