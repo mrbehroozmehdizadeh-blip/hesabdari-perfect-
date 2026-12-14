@@ -53,14 +53,15 @@ CREATE TABLE budget_headers(
 );
 CREATE TABLE budget_lines(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id uuid NOT NULL,company_id uuid NOT NULL,budget_id uuid NOT NULL,
- fiscal_period_id uuid NOT NULL,account_id uuid NOT NULL,cost_center_id uuid,
+ fiscal_period_id uuid NOT NULL,account_id uuid NOT NULL,cost_center_id uuid,cost_element_id uuid,
  budget_amount numeric(28,8) NOT NULL,description varchar(300) NOT NULL DEFAULT '',
  created_at timestamptz NOT NULL DEFAULT now(),
  CONSTRAINT fk_budget_line_header FOREIGN KEY(tenant_id,company_id,budget_id) REFERENCES budget_headers(tenant_id,company_id,id),
  CONSTRAINT fk_budget_line_period FOREIGN KEY(tenant_id,company_id,fiscal_period_id) REFERENCES fiscal_periods(tenant_id,company_id,id),
  CONSTRAINT fk_budget_line_account FOREIGN KEY(tenant_id,company_id,account_id) REFERENCES accounts(tenant_id,company_id,id),
  CONSTRAINT fk_budget_line_cost_center FOREIGN KEY(tenant_id,company_id,cost_center_id) REFERENCES cost_centers(tenant_id,company_id,id),
- CONSTRAINT uq_budget_line_dimensions UNIQUE NULLS NOT DISTINCT(tenant_id,company_id,budget_id,fiscal_period_id,account_id,cost_center_id),
+ CONSTRAINT fk_budget_line_cost_element FOREIGN KEY(tenant_id,company_id,cost_element_id) REFERENCES cost_elements(tenant_id,company_id,id),
+ CONSTRAINT uq_budget_line_dimensions UNIQUE NULLS NOT DISTINCT(tenant_id,company_id,budget_id,fiscal_period_id,account_id,cost_center_id,cost_element_id),
  CONSTRAINT ck_budget_line_amount CHECK(budget_amount>=0)
 );
 CREATE INDEX ix_budget_headers_year ON budget_headers(tenant_id,company_id,fiscal_year,budget_status);
@@ -112,6 +113,7 @@ BEGIN
  SELECT account_class INTO cls FROM accounts WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id AND id=NEW.account_id AND is_active AND is_postable;
  IF cls NOT IN('EXPENSE','REVENUE') OR cls IS NULL THEN RAISE EXCEPTION 'Budget lines require an active postable expense or revenue account'; END IF;
  IF NEW.cost_center_id IS NOT NULL THEN SELECT is_active INTO active FROM cost_centers WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id AND id=NEW.cost_center_id;IF active IS DISTINCT FROM true THEN RAISE EXCEPTION 'Budget cost center is inactive or invalid';END IF;END IF;
+ IF NEW.cost_element_id IS NOT NULL THEN SELECT is_active INTO active FROM cost_elements WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id AND id=NEW.cost_element_id;IF active IS DISTINCT FROM true THEN RAISE EXCEPTION 'Budget cost element is inactive or invalid';END IF;END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER trg_budget_line_mutation BEFORE INSERT OR UPDATE OR DELETE ON budget_lines FOR EACH ROW EXECUTE FUNCTION guard_budget_line_mutation();
