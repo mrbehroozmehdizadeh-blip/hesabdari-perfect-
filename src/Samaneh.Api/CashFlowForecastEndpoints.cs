@@ -46,8 +46,8 @@ public static class CashFlowForecastEndpoints
       WHERE i.tenant_id=@t AND i.company_id=@c
       GROUP BY i.id HAVING i.grand_total-coalesce(sum(s.amount),0)>0)
     SELECT invoice_type,currency_code,
-     CASE WHEN due_date<@asof THEN 'OVERDUE' WHEN due_date<=@asof+7 THEN 'DUE_1_7'
-      WHEN due_date<=@asof+30 THEN 'DUE_8_30' WHEN due_date<=@asof+90 THEN 'DUE_31_90' ELSE 'DUE_91_PLUS' END,
+     CASE WHEN ti.due_date<@asof THEN 'OVERDUE' WHEN ti.due_date<=@asof+7 THEN 'DUE_1_7'
+      WHEN ti.due_date<=@asof+30 THEN 'DUE_8_30' WHEN ti.due_date<=@asof+90 THEN 'DUE_31_90' ELSE 'DUE_91_PLUS' END,
      count(*)::int,btrim(sum(balance)::numeric(28,8)::text)
      FROM outstanding WHERE due_date<=@until GROUP BY invoice_type,currency_code,3 ORDER BY currency_code,invoice_type,3
     """,c,tx)){
@@ -57,14 +57,19 @@ public static class CashFlowForecastEndpoints
    }
    var instruments=new List<object>();
    await using(var cmd=new NpgsqlCommand("""
-    SELECT instrument_type,currency_code,
+    SELECT ti.instrument_type,ti.currency_code,
      CASE WHEN due_date<@asof THEN 'OVERDUE' WHEN due_date<=@asof+7 THEN 'DUE_1_7'
       WHEN due_date<=@asof+30 THEN 'DUE_8_30' WHEN due_date<=@asof+90 THEN 'DUE_31_90' ELSE 'DUE_91_PLUS' END,
-     instrument_status,count(*)::int,btrim(sum(amount)::numeric(28,8)::text)
-     FROM treasury_instruments WHERE tenant_id=@t AND company_id=@c AND due_date<=@until
-      AND ((instrument_type='RECEIVED' AND instrument_status IN('RECEIVED','DEPOSITED'))
-       OR (instrument_type='PAYABLE' AND instrument_status='ISSUED'))
-     GROUP BY instrument_type,currency_code,3,instrument_status ORDER BY currency_code,instrument_type,3,instrument_status
+     instrument_status,count(*)::int,btrim(sum(ti.amount-alloc.allocated)::numeric(28,8)::text)
+     FROM treasury_instruments ti
+     LEFT JOIN LATERAL(SELECT coalesce(sum(a.amount),0) allocated FROM treasury_instrument_invoice_allocations a
+       WHERE a.tenant_id=ti.tenant_id AND a.company_id=ti.company_id AND a.instrument_id=ti.id) alloc ON true
+     WHERE ti.tenant_id=@t AND ti.company_id=@c AND ti.due_date<=@until
+      AND ((ti.instrument_type='RECEIVED' AND ti.instrument_status IN('RECEIVED','DEPOSITED'))
+       OR (ti.instrument_type='PAYABLE' AND ti.instrument_status='ISSUED'))
+      AND ti.amount>alloc.allocated
+     GROUP BY ti.instrument_type,ti.currency_code,3,ti.instrument_status
+     ORDER BY ti.currency_code,ti.instrument_type,3,ti.instrument_status
     """,c,tx)){
     cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("asof",start);cmd.Parameters.AddWithValue("until",end);
     await using var r=await cmd.ExecuteReaderAsync(ct);
