@@ -15,7 +15,7 @@ type JournalDetail = {
   };
   lines:{lineNumber:number;accountCode:string;accountName:string;debit:string;credit:string;description:string}[];
 };
-const labels:Record<string,string>={DRAFT:"پیش‌نویس",PENDING:"در انتظار تأیید",APPROVED:"تأییدشده",POSTED:"ثبت قطعی",REVERSED:"معکوس‌شده"};
+const sourceLabels:Record<string,string>={INVOICE:"فاکتور",INVOICE_SETTLEMENT:"تسویه فاکتور",TREASURY_INSTRUMENT:"چک / سند خزانه",BANK_STATEMENT_LINE:"سطر صورت‌حساب بانکی",MANUAL:"سند دستی"};\nconst labels:Record<string,string>={DRAFT:"پیش‌نویس",PENDING:"در انتظار تأیید",APPROVED:"تأییدشده",POSTED:"ثبت قطعی",REVERSED:"معکوس‌شده"};
 const amount=(raw:string)=>{const [whole,fraction=""]=String(raw??"0").split(".");const tail=fraction.replace(/0+$/,"");return whole.replace(/\B(?=(\d{3})+(?!\d))/g,"٬")+(tail?"٫"+tail:"");};
 const actor=(id:string|null|undefined)=>id??"—";
 const time=(value:string|null|undefined)=>value?new Date(value).toLocaleString("fa-IR"):"—";
@@ -25,7 +25,7 @@ export default function JournalApprovalInbox(){
   const [token,setToken]=useState("");
   const [filter,setFilter]=useState("PENDING");
   const [rows,setRows]=useState<JournalSummary[]>([]);
-  const [selected,setSelected]=useState<JournalDetail|null>(null);
+  const [selected,setSelected]=useState<JournalDetail|null>(null);\n  const [source,setSource]=useState<Record<string,unknown>|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -51,7 +51,7 @@ export default function JournalApprovalInbox(){
   }
   async function loadDetail(id:string){
     const result=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/"+id);
-    setSelected(result as JournalDetail);
+    setSelected(result as JournalDetail);\n    const origin=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/"+id+"/source-document");\n    setSource(origin as Record<string,unknown>);
   }
   async function run(task:()=>Promise<void>){
     setBusy(true);setError("");setNotice("");
@@ -84,8 +84,8 @@ export default function JournalApprovalInbox(){
       <span className="tag">{rows.length.toLocaleString("fa-IR")} سند</span>
     </div>
     {rows.length===0?<p className="account-footnote">سندی در این صف وجود ندارد یا اطلاعات هنوز دریافت نشده است.</p>:
-      <div className="table-wrap"><table><thead><tr><th>شماره سند</th><th>تاریخ</th><th>دوره</th><th>وضعیت</th><th>ایجادکننده</th><th>تأییدکننده</th><th>بدهکار</th><th>بستانکار</th><th>جزئیات</th></tr></thead>
-        <tbody>{rows.map(row=><tr key={row.id}><td>{row.entryNumber}</td><td>{row.entryDate}</td><td>{row.periodCode}</td><td><span className="tag">{labels[row.status]??row.status}</span></td><td className="actor-cell">{row.createdBy}</td><td className="actor-cell">{actor(row.approvedBy)}</td><td>{amount(row.debitTotal)}</td><td>{amount(row.creditTotal)}</td><td><button className="secondary-button" type="button" disabled={busy} onClick={()=>run(()=>loadDetail(row.id))}>بررسی سند</button></td></tr>)}</tbody>
+      <div className="table-wrap"><table><thead><tr><th>شماره سند</th><th>تاریخ</th><th>دوره</th><th>وضعیت</th><th>ایجادکننده</th><th>تأییدکننده</th><th>مبدأ سند</th><th>بدهکار</th><th>بستانکار</th><th>جزئیات</th></tr></thead>
+        <tbody>{rows.map(row=><tr key={row.id}><td>{row.entryNumber}</td><td>{row.entryDate}</td><td>{row.periodCode}</td><td><span className="tag">{labels[row.status]??row.status}</span></td><td className="actor-cell">{row.createdBy}</td><td className="actor-cell">{actor(row.approvedBy)}</td><td>{sourceLabels[row.sourceType]??row.sourceType}</td><td>{amount(row.debitTotal)}</td><td>{amount(row.creditTotal)}</td><td><button className="secondary-button" type="button" disabled={busy} onClick={()=>run(()=>loadDetail(row.id))}>بررسی سند</button></td></tr>)}</tbody>
       </table></div>}
     {selected&&<section className="approval-detail">
       <div className="journal-list-heading"><div><h4>بررسی سند {selected.journal.entryNumber}</h4><p>شناسه: <code dir="ltr">{selected.journal.id}</code></p></div><button className="secondary-button" type="button" onClick={()=>setSelected(null)}>بستن</button></div>
@@ -96,6 +96,20 @@ export default function JournalApprovalInbox(){
         <div><small>ثبت‌کننده دفتر کل</small><strong dir="ltr">{actor(selected.journal.postedBy)}</strong><span>{time(selected.journal.postedAt)}</span></div>
       </div>
       <p className="approval-description">{selected.journal.description||"بدون شرح"} · وضعیت فعلی: <strong>{labels[selected.journal.status]??selected.journal.status}</strong></p>
+      {source&&<section className="approval-source">
+        <h4>ردیابی سند مبدأ</h4>
+        <div className="approval-timeline">
+          <div><small>نوع مبدأ</small><strong>{sourceLabels[String(source.sourceType)]??String(source.sourceType??"—")}</strong></div>
+          <div><small>شماره مرجع</small><strong>{String(source.documentNumber??"—")}</strong></div>
+          <div><small>طرف حساب</small><strong>{String(source.counterparty??"—")}</strong></div>
+          <div><small>مبلغ / ارز</small><strong dir="ltr">{String(source.amount??"—")} {String(source.currency??"")}</strong></div>
+          <div><small>تاریخ سند</small><strong>{String(source.documentDate??"—")}</strong></div>
+          <div><small>سررسید</small><strong>{String(source.dueDate??"—")}</strong></div>
+          <div><small>وضعیت مبدأ</small><strong>{String(source.status??"—")}</strong></div>
+          <div><small>شناسه مبدأ</small><strong dir="ltr">{String(source.sourceId??"—")}</strong></div>
+        </div>
+        {Boolean(source.description)&&<p>{String(source.description)}</p>}
+      </section>}
       <div className="table-wrap"><table><thead><tr><th>ردیف</th><th>کد حساب</th><th>عنوان حساب</th><th>بدهکار</th><th>بستانکار</th><th>شرح</th></tr></thead><tbody>
         {selected.lines.map(line=><tr key={line.lineNumber}><td>{line.lineNumber}</td><td dir="ltr">{line.accountCode}</td><td>{line.accountName}</td><td>{amount(line.debit)}</td><td>{amount(line.credit)}</td><td>{line.description||"—"}</td></tr>)}
       </tbody></table></div>

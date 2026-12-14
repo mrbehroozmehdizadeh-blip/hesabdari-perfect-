@@ -19,6 +19,7 @@ public static class JournalEndpoints
         group.MapPost("/{journalId:guid}/post", PostToLedger);
         group.MapPost("/{journalId:guid}/reverse", CreateReversalDraft);
         group.MapGet("/{journalId:guid}", GetById);
+        group.MapGet("/{journalId:guid}/source-document", GetSourceDocument);
     }
 
     private static async Task<IResult> CreateDraft(
@@ -871,7 +872,16 @@ public static class JournalEndpoints
                    COALESCE(SUM(l.debit_amount), 0)::numeric(28,8)::text,
                    COALESCE(SUM(l.credit_amount), 0)::numeric(28,8)::text,
                    j.created_at, j.created_by, j.submitted_by, j.submitted_at,
-                   j.approved_by, j.approved_at, j.posted_by, j.posted_at
+                   j.approved_by, j.approved_at, j.posted_by, j.posted_at,
+                   CASE
+                     WHEN j.source_invoice_id IS NOT NULL THEN 'INVOICE'
+                     WHEN j.source_invoice_settlement_id IS NOT NULL THEN 'INVOICE_SETTLEMENT'
+                     WHEN j.source_treasury_instrument_id IS NOT NULL THEN 'TREASURY_INSTRUMENT'
+                     WHEN j.source_bank_statement_line_id IS NOT NULL THEN 'BANK_STATEMENT_LINE'
+                     ELSE 'MANUAL'
+                   END AS source_type,
+                   COALESCE(j.source_invoice_id,j.source_invoice_settlement_id,
+                            j.source_treasury_instrument_id,j.source_bank_statement_line_id) AS source_id
               FROM journal_entries j
               JOIN fiscal_periods p
                 ON p.tenant_id=j.tenant_id AND p.company_id=j.company_id AND p.id=j.fiscal_period_id
@@ -912,11 +922,80 @@ public static class JournalEndpoints
                      approvedAt = reader.IsDBNull(15) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(15),
                      postedBy = reader.IsDBNull(16) ? (Guid?)null : reader.GetGuid(16),
                      postedAt = reader.IsDBNull(17) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(17),
+                     sourceType = reader.GetString(18),
+                     sourceId = reader.IsDBNull(19) ? (Guid?)null : reader.GetGuid(19)
                 });
             }
         }
         await tx.CommitAsync(ct);
         return Results.Ok(rows);
+    }
+
+    private static async Task<IResult> GetSourceDocument(
+        Guid companyId, Guid journalId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct)
+    {
+        if (!TryIdentity(user, out var tenant, out var actor) || ds is null) return Results.Unauthorized();
+        await using var c = await ds.OpenConnectionAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await SetTenant(c, tx, tenant, ct);
+        if (!await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "JOURNALS_READ", ct))
+            return Results.Forbid();
+
+        await using var cmd = new NpgsqlCommand("""
+            SELECT jsonb_build_object(
+                'sourceType', CASE
+                    WHEN j.source_invoice_id IS NOT NULL THEN 'INVOICE'
+                    WHEN j.source_invoice_settlement_id IS NOT NULL THEN 'INVOICE_SETTLEMENT'
+                    WHEN j.source_treasury_instrument_id IS NOT NULL THEN 'TREASURY_INSTRUMENT'
+                    WHEN j.source_bank_statement_line_id IS NOT NULL THEN 'BANK_STATEMENT_LINE'
+                    ELSE 'MANUAL' END,
+                'sourceId', COALESCE(j.source_invoice_id,j.source_invoice_settlement_id,
+                                     j.source_treasury_instrument_id,j.source_bank_statement_line_id),
+                'documentNumber', COALESCE(i.invoice_number,si.invoice_number,ti.instrument_number,bs.statement_reference),
+                'documentType', COALESCE(i.invoice_type,si.invoice_type,ti.instrument_type),
+                'documentDate', COALESCE(i.invoice_date,si.invoice_date,ti.issue_date,bl.transaction_date),
+                'dueDate', COALESCE(i.due_date,si.due_date,ti.due_date),
+                'amount', COALESCE(i.grand_total, s.amount, ti.amount, bl.amount)::numeric(28,8)::text,
+                'currency', COALESCE(i.currency_code,si.currency_code,ti.currency_code,ba.currency_code),
+                'counterparty', COALESCE(ip.display_name,sip.display_name,tp.display_name),
+                'reference', COALESCE(s.reference,ti.instrument_number,bl.bank_reference,''),
+                'status', COALESCE(ti.instrument_status,CASE WHEN bl.id IS NOT NULL THEN 'IMPORTED' END),
+                'description', COALESCE(i.description,si.description,ti.description,bl.description,''),
+                'bankName', COALESCE(ti.bank_name,ba.bank_name),
+                'bankAccountTitle', ba.account_title
+            )::text
+              FROM journal_entries j
+              LEFT JOIN invoice_documents i
+                ON i.tenant_id=j.tenant_id AND i.company_id=j.company_id AND i.id=j.source_invoice_id
+              LEFT JOIN business_partners ip
+                ON ip.tenant_id=i.tenant_id AND ip.company_id=i.company_id AND ip.id=i.partner_id
+              LEFT JOIN invoice_settlements s
+                ON s.tenant_id=j.tenant_id AND s.company_id=j.company_id AND s.id=j.source_invoice_settlement_id
+              LEFT JOIN invoice_documents si
+                ON si.tenant_id=s.tenant_id AND si.company_id=s.company_id AND si.id=s.invoice_id
+              LEFT JOIN business_partners sip
+                ON sip.tenant_id=si.tenant_id AND sip.company_id=si.company_id AND sip.id=si.partner_id
+              LEFT JOIN treasury_instruments ti
+                ON ti.tenant_id=j.tenant_id AND ti.company_id=j.company_id AND ti.id=j.source_treasury_instrument_id
+              LEFT JOIN business_partners tp
+                ON tp.tenant_id=ti.tenant_id AND tp.company_id=ti.company_id AND tp.id=ti.partner_id
+              LEFT JOIN bank_statement_lines bl
+                ON bl.tenant_id=j.tenant_id AND bl.company_id=j.company_id AND bl.id=j.source_bank_statement_line_id
+              LEFT JOIN bank_statements bs
+                ON bs.tenant_id=bl.tenant_id AND bs.company_id=bl.company_id AND bs.id=bl.statement_id
+              LEFT JOIN bank_accounts ba
+                ON ba.tenant_id=bs.tenant_id AND ba.company_id=bs.company_id AND ba.id=bs.bank_account_id
+             WHERE j.tenant_id=@tenant AND j.company_id=@company AND j.id=@id
+            """, c, tx);
+        cmd.Parameters.AddWithValue("tenant", tenant);
+        cmd.Parameters.AddWithValue("company", companyId);
+        cmd.Parameters.AddWithValue("id", journalId);
+        var raw = await cmd.ExecuteScalarAsync(ct);
+        if (raw is null) return Results.NotFound();
+        using var document = JsonDocument.Parse((string)raw);
+        var source = document.RootElement.Clone();
+        await tx.CommitAsync(ct);
+        return Results.Ok(source);
     }
 
     private static async Task<IResult> GetById(

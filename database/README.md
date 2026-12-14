@@ -81,3 +81,11 @@ The local Compose database uses a simplified development credential model. Do no
 - Aging report buckets outstanding balances as not due, 1–30, 31–60, 61–90, and 90+ days; totals remain separated by currency.
 - This module records commercial documents and allocations only. It does not create or post journal entries, perform FX conversion, or initiate bank payments.
 - CI applies migration 0028 after 0027 and runs rollback-only invoice/settlement invariant tests.
+
+
+## Journal source-document traceability (migration 0030)
+- Source-generated journals expose a read-only origin endpoint at `GET /api/companies/{companyId}/journal-entries/{journalId}/source-document`. It returns the linked invoice, invoice settlement, treasury instrument, or imported bank-statement line metadata under the same tenant/company scope as the journal.
+- Journal list rows include the source type and source identifier. The approval inbox displays the source category and loads the origin summary beside the journal's maker-checker timeline.
+- Migration 0030 enforces at most one source origin per journal and prevents changing or removing source provenance after journal creation. Manual journals remain valid with no source link.
+- The endpoint is read-only. It does not change invoice/cheque statuses, initiate payments, approve journals, or post to the general ledger.
+- PostgreSQL CI applies migration 0030 and checks the source-origin exclusivity and immutability guards in `source_document_journal_invariants.sql`.
