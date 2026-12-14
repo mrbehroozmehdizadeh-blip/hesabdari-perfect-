@@ -1,8 +1,9 @@
 -- Link cheque instruments to invoice settlements without double-counting exposure.
+-- uq_invoice_settlement_tenant_company_id is created by migration 0029; add only
+-- the invoice-scoped unique key needed by the composite settlement foreign key.
 BEGIN;
 
 ALTER TABLE invoice_settlements
- ADD CONSTRAINT uq_invoice_settlement_tenant_company_id UNIQUE(tenant_id,company_id,id),
  ADD CONSTRAINT uq_invoice_settlement_invoice_link UNIQUE(tenant_id,company_id,invoice_id,id);
 
 CREATE TABLE treasury_instrument_invoice_allocations(

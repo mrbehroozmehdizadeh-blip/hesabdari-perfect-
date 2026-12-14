@@ -1,23 +1,41 @@
--- Rollback-only checks for cheque-to-invoice settlement allocation and exposure integrity.
+-- Rollback-only checks for valid allocations, face-value limits and matching references.
 BEGIN;
 DO $$
-DECLARE t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
- inv uuid:=gen_random_uuid(); ins uuid:=gen_random_uuid(); sid uuid:=gen_random_uuid();
+DECLARE
+ t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
+ inv uuid:=gen_random_uuid(); ins uuid:=gen_random_uuid(); sid1 uuid:=gen_random_uuid(); sid2 uuid:=gen_random_uuid();
+ accepted_count integer;
 BEGIN
  INSERT INTO tenants(tenant_code,display_name) VALUES('ALLOC-'||replace(t::text,'-',''),'Allocation test') RETURNING id INTO t;
- INSERT INTO companies(id,tenant_id,company_code,legal_name,functional_currency) VALUES(c,t,'ALC','Allocation test','IRR');
+ INSERT INTO companies(id,tenant_id,company_code,legal_name,functional_currency)
+ VALUES(c,t,'ALC-'||substr(replace(c::text,'-',''),1,8),'Allocation test','IRR');
  INSERT INTO business_partners(id,tenant_id,company_id,partner_code,display_name,partner_type,created_by)
- VALUES(p,t,c,'CUST-A','Allocation customer','CUSTOMER',gen_random_uuid());
+ VALUES(p,t,c,'CUST-'||substr(replace(p::text,'-',''),1,8),'Allocation customer','CUSTOMER',gen_random_uuid());
  INSERT INTO invoice_documents(id,tenant_id,company_id,partner_id,invoice_type,invoice_number,invoice_date,due_date,currency_code,subtotal,discount_total,tax_total,grand_total,created_by)
  VALUES(inv,t,c,p,'SALE','A-001',CURRENT_DATE,CURRENT_DATE+10,'IRR',1000,0,0,1000,gen_random_uuid());
  INSERT INTO invoice_settlements(id,tenant_id,company_id,invoice_id,settlement_date,amount,created_by)
- VALUES(sid,t,c,inv,CURRENT_DATE,600,gen_random_uuid());
+ VALUES(sid1,t,c,inv,CURRENT_DATE,400,gen_random_uuid()),(sid2,t,c,inv,CURRENT_DATE,200,gen_random_uuid());
  INSERT INTO treasury_instruments(id,tenant_id,company_id,partner_id,instrument_type,instrument_number,bank_name,issue_date,due_date,amount,currency_code,instrument_status,created_by)
- VALUES(ins,t,c,p,'RECEIVED','CHQ-A1','Test Bank',CURRENT_DATE,CURRENT_DATE+5,500,'IRR','RECEIVED',gen_random_uuid());
+ VALUES(ins,t,c,p,'RECEIVED','CHQ-'||substr(replace(ins::text,'-',''),1,8),'Test Bank',CURRENT_DATE,CURRENT_DATE+5,500,'IRR','RECEIVED',gen_random_uuid());
+
+ -- A valid partial allocation must be accepted.
  INSERT INTO treasury_instrument_invoice_allocations(tenant_id,company_id,instrument_id,invoice_id,settlement_id,amount,created_by)
- VALUES(t,c,ins,inv,sid,600,gen_random_uuid());
- RAISE EXCEPTION 'Allocation exceeding instrument value unexpectedly accepted';
-EXCEPTION WHEN raise_exception THEN
- IF SQLERRM='Allocation exceeding instrument value unexpectedly accepted' THEN RAISE; END IF;
+ VALUES(t,c,ins,inv,sid1,400,gen_random_uuid());
+ SELECT count(*) INTO accepted_count FROM treasury_instrument_invoice_allocations
+  WHERE tenant_id=t AND company_id=c AND instrument_id=ins;
+ IF accepted_count<>1 THEN RAISE EXCEPTION 'Valid allocation was not persisted'; END IF;
+
+ -- A second allocation that would exceed the instrument face value must fail.
+ BEGIN
+  INSERT INTO treasury_instrument_invoice_allocations(tenant_id,company_id,instrument_id,invoice_id,settlement_id,amount,created_by)
+  VALUES(t,c,ins,inv,sid2,200,gen_random_uuid());
+  RAISE EXCEPTION 'Over-allocation unexpectedly accepted';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM='Over-allocation unexpectedly accepted' THEN RAISE; END IF;
+ END;
+
+ SELECT count(*) INTO accepted_count FROM treasury_instrument_invoice_allocations
+  WHERE tenant_id=t AND company_id=c AND instrument_id=ins;
+ IF accepted_count<>1 THEN RAISE EXCEPTION 'Rejected allocation changed persisted allocation count'; END IF;
 END $$;
 ROLLBACK;
