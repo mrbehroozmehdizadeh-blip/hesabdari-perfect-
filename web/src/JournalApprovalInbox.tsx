@@ -6,6 +6,7 @@ type JournalSummary = {
   debitTotal:string; creditTotal:string; createdAt:string; createdBy:string;
   submittedBy:string|null; submittedAt:string|null; approvedBy:string|null;
   approvedAt:string|null; postedBy:string|null; postedAt:string|null;
+  sourceType:string; sourceId:string|null;
 };
 type JournalDetail = {
   journal:{
@@ -15,7 +16,8 @@ type JournalDetail = {
   };
   lines:{lineNumber:number;accountCode:string;accountName:string;debit:string;credit:string;description:string}[];
 };
-const sourceLabels:Record<string,string>={INVOICE:"فاکتور",INVOICE_SETTLEMENT:"تسویه فاکتور",TREASURY_INSTRUMENT:"چک / سند خزانه",BANK_STATEMENT_LINE:"سطر صورت‌حساب بانکی",MANUAL:"سند دستی"};\nconst labels:Record<string,string>={DRAFT:"پیش‌نویس",PENDING:"در انتظار تأیید",APPROVED:"تأییدشده",POSTED:"ثبت قطعی",REVERSED:"معکوس‌شده"};
+const sourceLabels:Record<string,string>={INVOICE:"فاکتور",INVOICE_SETTLEMENT:"تسویه فاکتور",TREASURY_INSTRUMENT:"چک / سند خزانه",BANK_STATEMENT_LINE:"سطر صورت‌حساب بانکی",MANUAL:"سند دستی"};
+const labels:Record<string,string>={DRAFT:"پیش‌نویس",PENDING:"در انتظار تأیید",APPROVED:"تأییدشده",POSTED:"ثبت قطعی",REVERSED:"معکوس‌شده"};
 const amount=(raw:string)=>{const [whole,fraction=""]=String(raw??"0").split(".");const tail=fraction.replace(/0+$/,"");return whole.replace(/\B(?=(\d{3})+(?!\d))/g,"٬")+(tail?"٫"+tail:"");};
 const actor=(id:string|null|undefined)=>id??"—";
 const time=(value:string|null|undefined)=>value?new Date(value).toLocaleString("fa-IR"):"—";
@@ -25,7 +27,8 @@ export default function JournalApprovalInbox(){
   const [token,setToken]=useState("");
   const [filter,setFilter]=useState("PENDING");
   const [rows,setRows]=useState<JournalSummary[]>([]);
-  const [selected,setSelected]=useState<JournalDetail|null>(null);\n  const [source,setSource]=useState<Record<string,unknown>|null>(null);
+  const [selected,setSelected]=useState<JournalDetail|null>(null);
+  const [source,setSource]=useState<Record<string,unknown>|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -51,7 +54,9 @@ export default function JournalApprovalInbox(){
   }
   async function loadDetail(id:string){
     const result=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/"+id);
-    setSelected(result as JournalDetail);\n    const origin=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/"+id+"/source-document");\n    setSource(origin as Record<string,unknown>);
+    setSelected(result as JournalDetail);
+    const origin=await request("/api/companies/"+encodeURIComponent(companyId.trim())+"/journal-entries/"+id+"/source-document");
+    setSource(origin as Record<string,unknown>);
   }
   async function run(task:()=>Promise<void>){
     setBusy(true);setError("");setNotice("");
