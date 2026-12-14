@@ -804,6 +804,140 @@ public static class JournalEndpoints
         if (lineCount < 2 || debit <= 0m || debit != credit || validAccounts != lineCount)
             return Results.Conflict(new { error = "توازن سند یا وضعیت حساب‌های آن معتبر نیست؛ ثبت دفتر کل انجام نشد." });
 
+        // Budget control evaluates only approved budgets and already-posted general-ledger actuals.
+        var budgetMode = "WARN";
+        decimal budgetTolerance = 0m;
+        var applyToRevenue = false;
+        await using (var policy = new NpgsqlCommand("SELECT control_mode,tolerance_percent,apply_to_revenue FROM budget_control_policies WHERE tenant_id=@tenant AND company_id=@company", c, tx))
+        {
+            policy.Parameters.AddWithValue("tenant", tenant);
+            policy.Parameters.AddWithValue("company", companyId);
+            await using var reader = await policy.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                budgetMode = reader.GetString(0);
+                budgetTolerance = reader.GetDecimal(1);
+                applyToRevenue = reader.GetBoolean(2);
+            }
+        }
+
+        var budgetGroups = new List<(Guid AccountId, Guid? CostCenterId, Guid? CostElementId, string AccountClass, decimal Delta)>();
+        await using (var groups = new NpgsqlCommand("""
+            SELECT l.account_id,l.cost_center_id,l.cost_element_id,a.account_class,
+                   sum(CASE WHEN a.account_class='EXPENSE' THEN l.debit_amount-l.credit_amount
+                            ELSE l.credit_amount-l.debit_amount END)
+              FROM journal_lines l
+              JOIN accounts a ON a.tenant_id=l.tenant_id AND a.company_id=l.company_id AND a.id=l.account_id
+             WHERE l.tenant_id=@tenant AND l.company_id=@company AND l.journal_entry_id=@id
+               AND a.account_class IN('EXPENSE','REVENUE')
+             GROUP BY l.account_id,l.cost_center_id,l.cost_element_id,a.account_class
+            """, c, tx))
+        {
+            groups.Parameters.AddWithValue("tenant", tenant);
+            groups.Parameters.AddWithValue("company", companyId);
+            groups.Parameters.AddWithValue("id", journalId);
+            await using var reader = await groups.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                budgetGroups.Add((reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetGuid(1),
+                    reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.GetString(3), reader.GetDecimal(4)));
+        }
+
+        var budgetWarnings = new List<object>();
+        var budgetBlocked = false;
+        foreach (var group in budgetGroups)
+        {
+            if (group.AccountClass == "REVENUE" && !applyToRevenue) continue;
+
+            decimal approvedBudget;
+            await using (var budgetQuery = new NpgsqlCommand("""
+                SELECT coalesce(sum(bl.budget_amount),0)
+                  FROM budget_lines bl
+                  JOIN budget_headers bh ON bh.tenant_id=bl.tenant_id AND bh.company_id=bl.company_id AND bh.id=bl.budget_id
+                 WHERE bl.tenant_id=@tenant AND bl.company_id=@company AND bh.budget_status='APPROVED'
+                   AND bl.fiscal_period_id=@period AND bl.account_id=@account
+                   AND bl.cost_center_id IS NOT DISTINCT FROM @center
+                   AND bl.cost_element_id IS NOT DISTINCT FROM @element
+                """, c, tx))
+            {
+                budgetQuery.Parameters.AddWithValue("tenant", tenant);
+                budgetQuery.Parameters.AddWithValue("company", companyId);
+                budgetQuery.Parameters.AddWithValue("period", periodId);
+                budgetQuery.Parameters.AddWithValue("account", group.AccountId);
+                budgetQuery.Parameters.AddWithValue("center", (object?)group.CostCenterId ?? DBNull.Value);
+                budgetQuery.Parameters.AddWithValue("element", (object?)group.CostElementId ?? DBNull.Value);
+                approvedBudget = Convert.ToDecimal(await budgetQuery.ExecuteScalarAsync(ct));
+            }
+            if (approvedBudget <= 0m) continue;
+
+            decimal postedActual;
+            await using (var actualQuery = new NpgsqlCommand("""
+                SELECT coalesce(sum(CASE WHEN @class='EXPENSE' THEN gl.debit_amount-gl.credit_amount
+                                         ELSE gl.credit_amount-gl.debit_amount END),0)
+                  FROM general_ledger_lines gl
+                  JOIN journal_lines posted_line
+                    ON posted_line.tenant_id=gl.tenant_id AND posted_line.company_id=gl.company_id
+                   AND posted_line.id=gl.journal_line_id
+                 WHERE gl.tenant_id=@tenant AND gl.company_id=@company AND gl.fiscal_period_id=@period
+                   AND posted_line.account_id=@account
+                   AND posted_line.cost_center_id IS NOT DISTINCT FROM @center
+                   AND posted_line.cost_element_id IS NOT DISTINCT FROM @element
+                """, c, tx))
+            {
+                actualQuery.Parameters.AddWithValue("class", group.AccountClass);
+                actualQuery.Parameters.AddWithValue("tenant", tenant);
+                actualQuery.Parameters.AddWithValue("company", companyId);
+                actualQuery.Parameters.AddWithValue("period", periodId);
+                actualQuery.Parameters.AddWithValue("account", group.AccountId);
+                actualQuery.Parameters.AddWithValue("center", (object?)group.CostCenterId ?? DBNull.Value);
+                actualQuery.Parameters.AddWithValue("element", (object?)group.CostElementId ?? DBNull.Value);
+                postedActual = Convert.ToDecimal(await actualQuery.ExecuteScalarAsync(ct));
+            }
+
+            var proposedActual = postedActual + group.Delta;
+            var threshold = group.AccountClass == "EXPENSE"
+                ? approvedBudget * (1m + budgetTolerance / 100m)
+                : approvedBudget * (1m - budgetTolerance / 100m);
+            var exceeded = group.AccountClass == "EXPENSE" ? proposedActual > threshold : proposedActual < threshold;
+            if (!exceeded) continue;
+            var variance = group.AccountClass == "EXPENSE" ? proposedActual - threshold : threshold - proposedActual;
+            await using (var eventInsert = new NpgsqlCommand("""
+                INSERT INTO budget_control_events
+                    (id,tenant_id,company_id,journal_entry_id,fiscal_period_id,account_id,cost_center_id,cost_element_id,
+                     account_class,budget_amount,posted_actual,proposed_actual,threshold_amount,variance_amount,control_action,actor_id)
+                VALUES(@id,@tenant,@company,@journal,@period,@account,@center,@element,@class,@budget,@actual,@proposed,@threshold,@variance,@action,@actor)
+                """, c, tx))
+            {
+                eventInsert.Parameters.AddWithValue("id", Guid.NewGuid());
+                eventInsert.Parameters.AddWithValue("tenant", tenant);
+                eventInsert.Parameters.AddWithValue("company", companyId);
+                eventInsert.Parameters.AddWithValue("journal", journalId);
+                eventInsert.Parameters.AddWithValue("period", periodId);
+                eventInsert.Parameters.AddWithValue("account", group.AccountId);
+                eventInsert.Parameters.AddWithValue("center", (object?)group.CostCenterId ?? DBNull.Value);
+                eventInsert.Parameters.AddWithValue("element", (object?)group.CostElementId ?? DBNull.Value);
+                eventInsert.Parameters.AddWithValue("class", group.AccountClass);
+                eventInsert.Parameters.AddWithValue("budget", approvedBudget);
+                eventInsert.Parameters.AddWithValue("actual", postedActual);
+                eventInsert.Parameters.AddWithValue("proposed", proposedActual);
+                eventInsert.Parameters.AddWithValue("threshold", threshold);
+                eventInsert.Parameters.AddWithValue("variance", variance);
+                eventInsert.Parameters.AddWithValue("action", budgetMode);
+                eventInsert.Parameters.AddWithValue("actor", actor);
+                await eventInsert.ExecuteNonQueryAsync(ct);
+            }
+            budgetWarnings.Add(new { accountId = group.AccountId, costCenterId = group.CostCenterId,
+                costElementId = group.CostElementId, accountClass = group.AccountClass,
+                budget = approvedBudget, postedActual, proposedActual, threshold, variance, action = budgetMode });
+            if (budgetMode == "BLOCK") budgetBlocked = true;
+        }
+
+        if (budgetBlocked)
+        {
+            await tx.CommitAsync(ct);
+            return Results.Conflict(new { error = "ثبت سند باعث عبور از سقف بودجه مصوب می‌شود؛ سند به دفتر کل منتقل نشد.",
+                budgetWarnings });
+        }
+
         // The source journal, ledger rows, status change and audit event commit or roll back together.
         await using (var insert = new NpgsqlCommand("""
             INSERT INTO general_ledger_lines
@@ -841,7 +975,7 @@ public static class JournalEndpoints
 
         await WriteAudit(c, tx, tenant, companyId, actor, journalId, "JOURNAL_POSTED_TO_GENERAL_LEDGER", ct);
         await tx.CommitAsync(ct);
-        return Results.Ok(new { id = journalId, status = "POSTED", ledgerLines = lineCount, debitTotal = debit, creditTotal = credit, currency });
+        return Results.Ok(new { id = journalId, status = "POSTED", ledgerLines = lineCount, debitTotal = debit, creditTotal = credit, currency, budgetWarnings });
     }
 
     private static async Task<IResult> List(
