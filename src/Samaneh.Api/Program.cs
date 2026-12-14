@@ -582,6 +582,7 @@ if (authenticationConfigured)
     InventoryEndpoints.Map(app);
     FixedAssetEndpoints.Map(app);
     BudgetEndpoints.Map(app);
+    CostAccountingEndpoints.Map(app);
     MembershipEndpoints.Map(app);
 }
 if (allowedOrigins.Length > 0) app.UseCors();
