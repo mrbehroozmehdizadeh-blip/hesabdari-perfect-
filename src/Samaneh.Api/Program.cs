@@ -580,6 +580,7 @@ if (authenticationConfigured)
     InvoiceEndpoints.Map(app);
     SourceDocumentJournalEndpoints.Map(app);
     InventoryEndpoints.Map(app);
+    InventoryAccountingEndpoints.Map(app);
     MembershipEndpoints.Map(app);
 }
 if (allowedOrigins.Length > 0) app.UseCors();

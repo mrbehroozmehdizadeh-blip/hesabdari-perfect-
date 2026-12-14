@@ -948,19 +948,20 @@ public static class JournalEndpoints
                     WHEN j.source_invoice_settlement_id IS NOT NULL THEN 'INVOICE_SETTLEMENT'
                     WHEN j.source_treasury_instrument_id IS NOT NULL THEN 'TREASURY_INSTRUMENT'
                     WHEN j.source_bank_statement_line_id IS NOT NULL THEN 'BANK_STATEMENT_LINE'
+                    WHEN j.source_inventory_document_id IS NOT NULL THEN 'INVENTORY_DOCUMENT'
                     ELSE 'MANUAL' END,
                 'sourceId', COALESCE(j.source_invoice_id,j.source_invoice_settlement_id,
-                                     j.source_treasury_instrument_id,j.source_bank_statement_line_id),
-                'documentNumber', COALESCE(i.invoice_number,si.invoice_number,ti.instrument_number,bs.statement_reference),
-                'documentType', COALESCE(i.invoice_type,si.invoice_type,ti.instrument_type),
-                'documentDate', COALESCE(i.invoice_date,si.invoice_date,ti.issue_date,bl.transaction_date),
+                                     j.source_treasury_instrument_id,j.source_bank_statement_line_id,j.source_inventory_document_id),
+                'documentNumber', COALESCE(i.invoice_number,si.invoice_number,ti.instrument_number,bs.statement_reference,inv.document_number),
+                'documentType', COALESCE(i.invoice_type,si.invoice_type,ti.instrument_type,inv.document_type),
+                'documentDate', COALESCE(i.invoice_date,si.invoice_date,ti.issue_date,bl.transaction_date,inv.document_date),
                 'dueDate', COALESCE(i.due_date,si.due_date,ti.due_date),
-                'amount', COALESCE(i.grand_total, s.amount, ti.amount, bl.amount)::numeric(28,8)::text,
-                'currency', COALESCE(i.currency_code,si.currency_code,ti.currency_code,ba.currency_code),
+                'amount', COALESCE(i.grand_total, s.amount, ti.amount, bl.amount,(SELECT sum(m.extended_cost) FROM inventory_stock_movements m WHERE m.tenant_id=inv.tenant_id AND m.company_id=inv.company_id AND m.document_id=inv.id))::numeric(28,8)::text,
+                'currency', COALESCE(i.currency_code,si.currency_code,ti.currency_code,ba.currency_code,co.functional_currency),
                 'counterparty', COALESCE(ip.display_name,sip.display_name,tp.display_name),
                 'reference', COALESCE(s.reference,ti.instrument_number,bl.bank_reference,''),
-                'status', COALESCE(ti.instrument_status,CASE WHEN bl.id IS NOT NULL THEN 'IMPORTED' END),
-                'description', COALESCE(i.description,si.description,ti.description,bl.description,''),
+                'status', COALESCE(ti.instrument_status,CASE WHEN bl.id IS NOT NULL THEN 'IMPORTED' END,inv.document_status),
+                'description', COALESCE(i.description,si.description,ti.description,bl.description,inv.description,''),
                 'bankName', COALESCE(ti.bank_name,ba.bank_name),
                 'bankAccountTitle', ba.account_title
             )::text
@@ -985,6 +986,9 @@ public static class JournalEndpoints
                 ON bs.tenant_id=bl.tenant_id AND bs.company_id=bl.company_id AND bs.id=bl.statement_id
               LEFT JOIN bank_accounts ba
                 ON ba.tenant_id=bs.tenant_id AND ba.company_id=bs.company_id AND ba.id=bs.bank_account_id
+              LEFT JOIN inventory_documents inv
+                ON inv.tenant_id=j.tenant_id AND inv.company_id=j.company_id AND inv.id=j.source_inventory_document_id
+              LEFT JOIN companies co ON co.tenant_id=j.tenant_id AND co.id=j.company_id
              WHERE j.tenant_id=@tenant AND j.company_id=@company AND j.id=@id
             """, c, tx);
         cmd.Parameters.AddWithValue("tenant", tenant);
