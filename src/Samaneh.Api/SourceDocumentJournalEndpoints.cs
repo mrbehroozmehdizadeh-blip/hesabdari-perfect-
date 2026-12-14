@@ -9,6 +9,7 @@ public static class SourceDocumentJournalEndpoints
     {
         var invoices = app.MapGroup("/api/companies/{companyId:guid}/invoices").RequireAuthorization();
         invoices.MapPost("/{invoiceId:guid}/accounting-draft", InvoiceDraft);
+        invoices.MapGet("/{invoiceId:guid}/settlements", SettlementList);
         invoices.MapPost("/{invoiceId:guid}/settlements/{settlementId:guid}/accounting-draft", SettlementDraft);
 
         var treasury = app.MapGroup("/api/companies/{companyId:guid}/treasury/instruments").RequireAuthorization();
@@ -45,22 +46,26 @@ public static class SourceDocumentJournalEndpoints
         var lines = new List<SourceLine>();
         if (type == "SALE")
         {
-            lines.Add(new(input.CounterpartyAccountId, total, 0m, "حساب دریافتنی فاکتور فروش"));
-            if (net > 0) lines.Add(new(input.OperatingAccountId, 0m, net, "درآمد خالص فروش"));
-            if (tax > 0) lines.Add(new(input.TaxAccountId ?? Guid.Empty, 0m, tax, "مالیات و عوارض فروش"));
+            lines.Add(new(input.CounterpartyAccountId, total, 0m, "حساب دریافتنی فاکتور فروش", input.CounterpartyFixedDetailId, input.CounterpartyDimensionIds));
+            if (net > 0) lines.Add(new(input.OperatingAccountId, 0m, net, "درآمد خالص فروش", input.OperatingFixedDetailId, input.OperatingDimensionIds));
+            if (tax > 0) lines.Add(new(input.TaxAccountId ?? Guid.Empty, 0m, tax, "مالیات و عوارض فروش", input.TaxFixedDetailId, input.TaxDimensionIds));
         }
         else
         {
-            if (net > 0) lines.Add(new(input.OperatingAccountId, net, 0m, "خرید یا هزینه خالص"));
-            if (tax > 0) lines.Add(new(input.TaxAccountId ?? Guid.Empty, tax, 0m, "مالیات ارزش افزوده خرید"));
-            lines.Add(new(input.CounterpartyAccountId, 0m, total, "حساب پرداختنی فاکتور خرید"));
+            if (net > 0) lines.Add(new(input.OperatingAccountId, net, 0m, "خرید یا هزینه خالص", input.OperatingFixedDetailId, input.OperatingDimensionIds));
+            if (tax > 0) lines.Add(new(input.TaxAccountId ?? Guid.Empty, tax, 0m, "مالیات ارزش افزوده خرید", input.TaxFixedDetailId, input.TaxDimensionIds));
+            lines.Add(new(input.CounterpartyAccountId, 0m, total, "حساب پرداختنی فاکتور خرید", input.CounterpartyFixedDetailId, input.CounterpartyDimensionIds));
         }
         if (lines.Any(x => x.AccountId == Guid.Empty))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["taxAccountId"] = ["برای فاکتور دارای مالیات، حساب مالیاتی الزامی است."] });
 
-        var expected = type == "SALE"
-            ? new Dictionary<Guid,string> { [input.CounterpartyAccountId] = "ASSET", [input.OperatingAccountId] = "REVENUE" }
-            : new Dictionary<Guid,string> { [input.CounterpartyAccountId] = "LIABILITY", [input.OperatingAccountId] = "EXPENSE" };
+        if (lines.Select(x => x.AccountId).Distinct().Count() != lines.Count)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["accounts"] = ["برای هر نقش حسابداری باید حساب مستقل انتخاب شود."] });
+        var expected = new Dictionary<Guid,string>
+        {
+            [input.CounterpartyAccountId] = type == "SALE" ? "ASSET" : "LIABILITY"
+        };
+        if (net > 0) expected[input.OperatingAccountId] = type == "SALE" ? "REVENUE" : "EXPENSE";
         if (tax > 0) expected[input.TaxAccountId!.Value] = type == "SALE" ? "LIABILITY" : "ASSET";
         var result = await CreateSourceDraft(c, tx, tenant, companyId, actor, input.FiscalPeriodId,
             input.EntryNumber, input.EntryDate ?? invoiceDate, currency, $"سند حسابداری فاکتور {type} #{invoiceId}",
@@ -68,6 +73,29 @@ public static class SourceDocumentJournalEndpoints
         if (result is not null) return result;
         await tx.CommitAsync(ct);
         return Results.Ok(new { sourceType = "INVOICE", sourceId = invoiceId, status = "DRAFT" });
+    }
+
+    private static async Task<IResult> SettlementList(Guid companyId,Guid invoiceId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+    {
+        if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+        await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+        if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct))return Results.Forbid();
+        await using var cmd=new NpgsqlCommand("""
+            SELECT s.id,s.settlement_date,s.amount::text,s.reference,s.description,
+                   j.id,j.entry_status
+              FROM invoice_settlements s
+              LEFT JOIN journal_entries j ON j.tenant_id=s.tenant_id AND j.company_id=s.company_id
+                   AND j.source_invoice_settlement_id=s.id
+             WHERE s.tenant_id=@t AND s.company_id=@c AND s.invoice_id=@invoice
+             ORDER BY s.settlement_date DESC,s.created_at DESC
+            """,c,tx);
+        cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("invoice",invoiceId);
+        var rows=new List<object>();
+        await using(var r=await cmd.ExecuteReaderAsync(ct))
+            while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),settlementDate=r.GetFieldValue<DateOnly>(1),amount=r.GetString(2),
+                reference=r.GetString(3),description=r.GetString(4),journalId=r.IsDBNull(5)?(Guid?)null:r.GetGuid(5),
+                journalStatus=r.IsDBNull(6)?null:r.GetString(6)});
+        await tx.CommitAsync(ct);return Results.Ok(rows);
     }
 
     private static async Task<IResult> SettlementDraft(Guid companyId, Guid invoiceId, Guid settlementId,
@@ -99,8 +127,10 @@ public static class SourceDocumentJournalEndpoints
         }
 
         var lines = type == "SALE"
-            ? new List<SourceLine> { new(input.CashOrBankAccountId, amount, 0m, "وجه نقد یا بانک بابت دریافت مشتری"), new(input.CounterpartyAccountId, 0m, amount, "کاهش حساب دریافتنی مشتری") }
-            : new List<SourceLine> { new(input.CounterpartyAccountId, amount, 0m, "کاهش حساب پرداختنی تأمین‌کننده"), new(input.CashOrBankAccountId, 0m, amount, "وجه نقد یا بانک بابت پرداخت") };
+            ? new List<SourceLine> { new(input.CashOrBankAccountId, amount, 0m, "وجه نقد یا بانک بابت دریافت مشتری", input.CashOrBankFixedDetailId, input.CashOrBankDimensionIds), new(input.CounterpartyAccountId, 0m, amount, "کاهش حساب دریافتنی مشتری", input.CounterpartyFixedDetailId, input.CounterpartyDimensionIds) }
+            : new List<SourceLine> { new(input.CounterpartyAccountId, amount, 0m, "کاهش حساب پرداختنی تأمین‌کننده", input.CounterpartyFixedDetailId, input.CounterpartyDimensionIds), new(input.CashOrBankAccountId, 0m, amount, "وجه نقد یا بانک بابت پرداخت", input.CashOrBankFixedDetailId, input.CashOrBankDimensionIds) };
+        if (lines.Select(x => x.AccountId).Distinct().Count() != lines.Count)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["accounts"] = ["حساب بانک/صندوق و حساب طرف حساب باید مجزا باشند."] });
         var expected = type == "SALE"
             ? new Dictionary<Guid,string> { [input.CashOrBankAccountId] = "ASSET", [input.CounterpartyAccountId] = "ASSET" }
             : new Dictionary<Guid,string> { [input.CashOrBankAccountId] = "ASSET", [input.CounterpartyAccountId] = "LIABILITY" };
@@ -143,8 +173,10 @@ public static class SourceDocumentJournalEndpoints
             return Results.Conflict(new { error = "برای سند وصول‌شده، پرداخت‌شده، برگشتی یا لغوشده پیش‌نویس اولیه ایجاد نمی‌شود." });
 
         var lines = type == "RECEIVED"
-            ? new List<SourceLine> { new(input.InstrumentAccountId, amount, 0m, "اسناد دریافتنی"), new(input.CounterpartyAccountId, 0m, amount, "کاهش حساب دریافتنی طرف حساب") }
-            : new List<SourceLine> { new(input.CounterpartyAccountId, amount, 0m, "کاهش حساب پرداختنی طرف حساب"), new(input.InstrumentAccountId, 0m, amount, "اسناد پرداختنی") };
+            ? new List<SourceLine> { new(input.InstrumentAccountId, amount, 0m, "اسناد دریافتنی", input.InstrumentFixedDetailId, input.InstrumentDimensionIds), new(input.CounterpartyAccountId, 0m, amount, "کاهش حساب دریافتنی طرف حساب", input.CounterpartyFixedDetailId, input.CounterpartyDimensionIds) }
+            : new List<SourceLine> { new(input.CounterpartyAccountId, amount, 0m, "کاهش حساب پرداختنی طرف حساب", input.CounterpartyFixedDetailId, input.CounterpartyDimensionIds), new(input.InstrumentAccountId, 0m, amount, "اسناد پرداختنی", input.InstrumentFixedDetailId, input.InstrumentDimensionIds) };
+        if (lines.Select(x => x.AccountId).Distinct().Count() != lines.Count)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["accounts"] = ["حساب اسناد و حساب طرف حساب باید مجزا باشند."] });
         var expected = type == "RECEIVED"
             ? new Dictionary<Guid,string> { [input.InstrumentAccountId] = "ASSET", [input.CounterpartyAccountId] = "ASSET" }
             : new Dictionary<Guid,string> { [input.InstrumentAccountId] = "LIABILITY", [input.CounterpartyAccountId] = "LIABILITY" };
@@ -196,13 +228,45 @@ public static class SourceDocumentJournalEndpoints
             var found = new Dictionary<Guid,(string Class,string Detail)>();
             await using var r = await accounts.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) found[r.GetGuid(0)] = (r.GetString(1),r.GetString(2));
-            if (found.Count != ids.Length || expectedClasses.Any(x => !found.TryGetValue(x.Key,out var a) || a.Class != x.Value || a.Detail != "NONE"))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["accounts"] = ["حساب‌ها باید فعال، قابل ثبت، دارای طبقه صحیح و بدون تفصیلی اجباری باشند."] });
+            if (found.Count != ids.Length || expectedClasses.Any(x => !found.TryGetValue(x.Key,out var a) || a.Class != x.Value))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["accounts"] = ["حساب‌ها باید فعال، قابل ثبت و دارای طبقه صحیح باشند."] });
+        }
+
+        foreach (var line in lines)
+        {
+            var dimensions = (line.DimensionIds ?? []).Distinct().ToArray();
+            if (dimensions.Length != (line.DimensionIds?.Count ?? 0) || dimensions.Any(x => x == Guid.Empty))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["details"] = ["ابعاد تحلیلی نباید خالی یا تکراری باشند."] });
+            var detailMode = await GetAccountDetailMode(c, tx, tenant, company, line.AccountId, ct);
+            if (detailMode == "NONE" && (line.FixedDetailId is not null || dimensions.Length > 0))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["details"] = ["این حساب تفصیلی نمی‌پذیرد."] });
+            if (detailMode == "FIXED")
+            {
+                if (line.FixedDetailId is not Guid fixedId || dimensions.Length > 0 ||
+                    !await Exists(c, tx, """
+                        SELECT 1 FROM fixed_account_details
+                         WHERE tenant_id=@t AND company_id=@c AND account_id=@a AND id=@id AND is_active
+                        """, tenant, company, line.AccountId, fixedId, ct))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["details"] = ["برای حساب دارای تفصیلی ثابت، یک تفصیلی فعال همان حساب انتخاب کنید."] });
+            }
+            else if (detailMode == "FLOATING")
+            {
+                if (line.FixedDetailId is not null || dimensions.Length == 0)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["details"] = ["برای حساب دارای تفصیلی شناور، حداقل یک بُعد تحلیلی لازم است."] });
+                await using var dimensionCheck = new NpgsqlCommand("""
+                    SELECT count(*) FROM floating_dimensions
+                     WHERE tenant_id=@t AND company_id=@c AND id=ANY(@ids) AND is_active
+                    """, c, tx);
+                dimensionCheck.Parameters.AddWithValue("t",tenant); dimensionCheck.Parameters.AddWithValue("c",company);
+                dimensionCheck.Parameters.AddWithValue("ids",dimensions);
+                if (Convert.ToInt32(await dimensionCheck.ExecuteScalarAsync(ct)) != dimensions.Length)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["details"] = ["تمام ابعاد شناور باید فعال و متعلق به همین شرکت باشند."] });
+            }
         }
 
         var sourceKey = $"source:{sourceType.ToLowerInvariant()}:{sourceId:N}";
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{sourceKey}|{number}|{entryDate:yyyy-MM-dd}|{periodId:N}|{currency}|{string.Join(";",lines.Select(x=>$"{x.AccountId:N}:{x.Debit.ToString(System.Globalization.CultureInfo.InvariantCulture)}:{x.Credit.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))}"))).ToLowerInvariant();
+            $"{sourceKey}|{number}|{entryDate:yyyy-MM-dd}|{periodId:N}|{currency}|{string.Join(";",lines.Select(x=>$"{x.AccountId:N}:{x.Debit.ToString(System.Globalization.CultureInfo.InvariantCulture)}:{x.Credit.ToString(System.Globalization.CultureInfo.InvariantCulture)}:{x.FixedDetailId}:{string.Join(",",(x.DimensionIds ?? []).OrderBy(v=>v))}"))}"))).ToLowerInvariant();
         await using (var existing = new NpgsqlCommand("""
             SELECT id,request_fingerprint,entry_status FROM journal_entries
              WHERE tenant_id=@t AND company_id=@c AND idempotency_key=@key
@@ -245,13 +309,33 @@ public static class SourceDocumentJournalEndpoints
             var line=lines[i];
             await using var insertLine=new NpgsqlCommand("""
                 INSERT INTO journal_lines(tenant_id,company_id,journal_entry_id,line_number,account_id,debit_amount,credit_amount,description)
-                VALUES(@t,@c,@j,@n,@account,@debit,@credit,@description)
+                VALUES(@t,@c,@j,@n,@account,@debit,@credit,@description) RETURNING id
                 """,c,tx);
             insertLine.Parameters.AddWithValue("t",tenant); insertLine.Parameters.AddWithValue("c",company);
             insertLine.Parameters.AddWithValue("j",journalId); insertLine.Parameters.AddWithValue("n",i+1);
             insertLine.Parameters.AddWithValue("account",line.AccountId); insertLine.Parameters.AddWithValue("debit",line.Debit);
             insertLine.Parameters.AddWithValue("credit",line.Credit); insertLine.Parameters.AddWithValue("description",line.Description);
-            await insertLine.ExecuteNonQueryAsync(ct);
+            var lineId=(Guid)(await insertLine.ExecuteScalarAsync(ct) ?? throw new InvalidOperationException("Journal line insert returned no identifier."));
+            if (line.FixedDetailId is Guid fixedDetailId)
+            {
+                await using var fixedInsert=new NpgsqlCommand("""
+                    INSERT INTO journal_line_fixed_details(tenant_id,company_id,journal_line_id,fixed_detail_id)
+                    VALUES(@t,@c,@line,@detail)
+                    """,c,tx);
+                fixedInsert.Parameters.AddWithValue("t",tenant); fixedInsert.Parameters.AddWithValue("c",company);
+                fixedInsert.Parameters.AddWithValue("line",lineId); fixedInsert.Parameters.AddWithValue("detail",fixedDetailId);
+                await fixedInsert.ExecuteNonQueryAsync(ct);
+            }
+            foreach (var dimensionId in (line.DimensionIds ?? []).Distinct())
+            {
+                await using var dimensionInsert=new NpgsqlCommand("""
+                    INSERT INTO journal_line_dimensions(tenant_id,company_id,journal_line_id,dimension_id)
+                    VALUES(@t,@c,@line,@dimension)
+                    """,c,tx);
+                dimensionInsert.Parameters.AddWithValue("t",tenant); dimensionInsert.Parameters.AddWithValue("c",company);
+                dimensionInsert.Parameters.AddWithValue("line",lineId); dimensionInsert.Parameters.AddWithValue("dimension",dimensionId);
+                await dimensionInsert.ExecuteNonQueryAsync(ct);
+            }
         }
         await using (var audit=new NpgsqlCommand("""
             INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload)
@@ -278,8 +362,24 @@ public static class SourceDocumentJournalEndpoints
         await using var cmd=new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,true)",c,tx);
         cmd.Parameters.AddWithValue("tenant",tenant.ToString()); await cmd.ExecuteNonQueryAsync(ct);
     }
-    private sealed record SourceLine(Guid AccountId,decimal Debit,decimal Credit,string Description);
+    private static async Task<string> GetAccountDetailMode(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid account,CancellationToken ct)
+    {
+        await using var cmd=new NpgsqlCommand("SELECT detail_mode FROM accounts WHERE tenant_id=@t AND company_id=@c AND id=@a",c,tx);
+        cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("a",account);
+        return (string?)await cmd.ExecuteScalarAsync(ct) ?? "";
+    }
+    private static async Task<bool> Exists(NpgsqlConnection c,NpgsqlTransaction tx,string sql,Guid tenant,Guid company,Guid account,Guid detail,CancellationToken ct)
+    {
+        await using var cmd=new NpgsqlCommand(sql,c,tx);
+        cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("a",account);cmd.Parameters.AddWithValue("id",detail);
+        return await cmd.ExecuteScalarAsync(ct) is not null;
+    }
+    private sealed record SourceLine(Guid AccountId,decimal Debit,decimal Credit,string Description,Guid? FixedDetailId=null,List<Guid>? DimensionIds=null);
 }
-public sealed record InvoiceDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid OperatingAccountId,Guid? TaxAccountId);
-public sealed record SettlementDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid CashOrBankAccountId);
-public sealed record TreasuryDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid InstrumentAccountId);
+public sealed record InvoiceDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid OperatingAccountId,Guid? TaxAccountId,
+ Guid? CounterpartyFixedDetailId=null,List<Guid>? CounterpartyDimensionIds=null,Guid? OperatingFixedDetailId=null,List<Guid>? OperatingDimensionIds=null,
+ Guid? TaxFixedDetailId=null,List<Guid>? TaxDimensionIds=null);
+public sealed record SettlementDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid CashOrBankAccountId,
+ Guid? CounterpartyFixedDetailId=null,List<Guid>? CounterpartyDimensionIds=null,Guid? CashOrBankFixedDetailId=null,List<Guid>? CashOrBankDimensionIds=null);
+public sealed record TreasuryDraftRequest(Guid FiscalPeriodId,string? EntryNumber,DateOnly? EntryDate,Guid CounterpartyAccountId,Guid InstrumentAccountId,
+ Guid? CounterpartyFixedDetailId=null,List<Guid>? CounterpartyDimensionIds=null,Guid? InstrumentFixedDetailId=null,List<Guid>? InstrumentDimensionIds=null);
