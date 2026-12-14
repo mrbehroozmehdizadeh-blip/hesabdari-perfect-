@@ -575,6 +575,7 @@ if (authenticationConfigured)
     BankTransactionRuleEndpoints.Map(app);
     CashPositionEndpoints.Map(app);
     CashFlowForecastEndpoints.Map(app);
+    TreasuryInvoiceAllocationEndpoints.Map(app);
     BusinessPartnerTreasuryEndpoints.Map(app);
     InvoiceEndpoints.Map(app);
     SourceDocumentJournalEndpoints.Map(app);
