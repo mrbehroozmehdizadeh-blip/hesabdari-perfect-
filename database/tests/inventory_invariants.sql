@@ -4,6 +4,15 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE tablename='inventory_stock_ledger' AND policyname='tenant_inventory_ledger') THEN
   RAISE EXCEPTION 'Inventory stock ledger must have tenant RLS policy';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_balance_workflow' AND NOT tgisinternal) THEN
+  RAISE EXCEPTION 'Inventory balances must only change through posting workflow';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_ledger_workflow' AND NOT tgisinternal) THEN
+  RAISE EXCEPTION 'Inventory ledger writes must be guarded by posting workflow';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_account_mapping_guard' AND NOT tgisinternal) THEN
+  RAISE EXCEPTION 'Inventory account mappings must be validated by database';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_ledger_append_only' AND NOT tgisinternal) THEN
   RAISE EXCEPTION 'Inventory stock ledger must be append-only';
  END IF;
