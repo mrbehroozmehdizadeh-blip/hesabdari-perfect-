@@ -1,0 +1,148 @@
+using System.Security.Claims;
+using Npgsql;
+
+public static class InventoryEndpoints
+{
+ public static void Map(WebApplication app)
+ {
+  var group=app.MapGroup("/api/companies/{companyId:guid}/inventory").RequireAuthorization();
+  group.MapGet("/",List);
+  group.MapPost("/warehouses",CreateWarehouse);
+  group.MapPost("/items",CreateItem);
+  group.MapPost("/documents",CreateDocument);
+  group.MapPost("/documents/{documentId:guid}/post",PostDocument);
+  group.MapGet("/movements",Movements);
+ }
+
+ private static bool Identity(ClaimsPrincipal p,out Guid tenant,out Guid actor)
+ {
+  tenant=Guid.Empty;actor=Guid.Empty;
+  return Guid.TryParse(p.FindFirst("tenant_id")?.Value,out tenant)&&
+   Guid.TryParse(p.FindFirst("sub")?.Value??p.FindFirst(ClaimTypes.NameIdentifier)?.Value,out actor);
+ }
+ private static async Task Tenant(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,CancellationToken ct)
+ {
+  await using var cmd=new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,true)",c,tx);
+  cmd.Parameters.AddWithValue("tenant",tenant.ToString());await cmd.ExecuteNonQueryAsync(ct);
+ }
+ private static async Task<IResult> List(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
+  var warehouses=new List<object>();await using(var cmd=new NpgsqlCommand("SELECT id,warehouse_code,warehouse_name,address,is_active FROM inventory_warehouses WHERE tenant_id=@t AND company_id=@c ORDER BY warehouse_code",c,tx))
+  {cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);await using var r=await cmd.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))warehouses.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),address=r.GetString(3),isActive=r.GetBoolean(4)});}
+  var items=new List<object>();await using(var cmd=new NpgsqlCommand("SELECT id,item_code,item_name,unit_code,barcode,category,is_active FROM inventory_items WHERE tenant_id=@t AND company_id=@c ORDER BY item_code",c,tx))
+  {cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);await using var r=await cmd.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))items.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),unit=r.GetString(3),barcode=r.GetString(4),category=r.GetString(5),isActive=r.GetBoolean(6)});}
+  var stock=new List<object>();await using(var cmd=new NpgsqlCommand("""
+   SELECT b.warehouse_id,w.warehouse_name,b.item_id,i.item_code,i.item_name,i.unit_code,
+          b.quantity::text,b.average_unit_cost::text,(b.quantity*b.average_unit_cost)::text
+     FROM inventory_stock_balances b
+     JOIN inventory_warehouses w ON w.tenant_id=b.tenant_id AND w.company_id=b.company_id AND w.id=b.warehouse_id
+     JOIN inventory_items i ON i.tenant_id=b.tenant_id AND i.company_id=b.company_id AND i.id=b.item_id
+    WHERE b.tenant_id=@t AND b.company_id=@c ORDER BY w.warehouse_code,i.item_code
+   """,c,tx))
+  {cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);await using var r=await cmd.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))stock.Add(new{warehouseId=r.GetGuid(0),warehouseName=r.GetString(1),itemId=r.GetGuid(2),itemCode=r.GetString(3),itemName=r.GetString(4),unit=r.GetString(5),quantity=r.GetString(6),averageUnitCost=r.GetString(7),inventoryValue=r.GetString(8)});}
+  await tx.CommitAsync(ct);return Results.Ok(new{warehouses,items,stock});
+ }
+ private static async Task<IResult> CreateWarehouse(Guid companyId,InventoryWarehouseInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  var code=input.Code?.Trim();var name=input.Name?.Trim();var address=input.Address?.Trim()??"";
+  if(string.IsNullOrWhiteSpace(code)||code.Length>40||string.IsNullOrWhiteSpace(name)||name.Length>160||address.Length>500)
+   return Results.ValidationProblem(new Dictionary<string,string[]>{{"warehouse",["کد، نام یا نشانی انبار معتبر نیست."]}});
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_MANAGE",ct))return Results.Forbid();
+  var id=Guid.NewGuid();try{await using var cmd=new NpgsqlCommand("INSERT INTO inventory_warehouses(id,tenant_id,company_id,warehouse_code,warehouse_name,address,created_by) VALUES(@id,@t,@c,@code,@name,@address,@actor)",c,tx);
+   cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("code",code!);cmd.Parameters.AddWithValue("name",name!);cmd.Parameters.AddWithValue("address",address);cmd.Parameters.AddWithValue("actor",actor);await cmd.ExecuteNonQueryAsync(ct);
+  }catch(PostgresException ex)when(ex.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="کد انبار در این شرکت تکراری است."});}
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_WAREHOUSE_CREATED","INVENTORY_WAREHOUSE",id,new{code,name},ct);await tx.CommitAsync(ct);
+  return Results.Created($"/api/companies/{companyId}/inventory/warehouses/{id}",new{id,code,name,address,isActive=true});
+ }
+ private static async Task<IResult> CreateItem(Guid companyId,InventoryItemInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  var code=input.Code?.Trim();var name=input.Name?.Trim();var unit=input.Unit?.Trim();var barcode=input.Barcode?.Trim()??"";var category=input.Category?.Trim()??"";
+  if(string.IsNullOrWhiteSpace(code)||code.Length>60||string.IsNullOrWhiteSpace(name)||name.Length>200||string.IsNullOrWhiteSpace(unit)||unit.Length>24||barcode.Length>80||category.Length>100)
+   return Results.ValidationProblem(new Dictionary<string,string[]>{{"item",["کد، نام، واحد یا مشخصات کالا معتبر نیست."]}});
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_MANAGE",ct))return Results.Forbid();
+  var id=Guid.NewGuid();try{await using var cmd=new NpgsqlCommand("INSERT INTO inventory_items(id,tenant_id,company_id,item_code,item_name,unit_code,barcode,category,created_by) VALUES(@id,@t,@c,@code,@name,@unit,@barcode,@category,@actor)",c,tx);
+   cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("code",code!);cmd.Parameters.AddWithValue("name",name!);cmd.Parameters.AddWithValue("unit",unit!);cmd.Parameters.AddWithValue("barcode",barcode);cmd.Parameters.AddWithValue("category",category);cmd.Parameters.AddWithValue("actor",actor);await cmd.ExecuteNonQueryAsync(ct);
+  }catch(PostgresException ex)when(ex.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="کد کالا یا بارکد در این شرکت تکراری است."});}
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_ITEM_CREATED","INVENTORY_ITEM",id,new{code,name,unit},ct);await tx.CommitAsync(ct);
+  return Results.Created($"/api/companies/{companyId}/inventory/items/{id}",new{id,code,name,unit,barcode,category,isActive=true});
+ }
+ private static async Task<IResult> CreateDocument(Guid companyId,InventoryDocumentInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  var number=input.Number?.Trim();var type=input.Type?.Trim().ToUpperInvariant();var description=input.Description?.Trim()??"";
+  if(string.IsNullOrWhiteSpace(number)||number.Length>60||type is not ("RECEIPT" or "ISSUE" or "TRANSFER")||input.SourceWarehouseId==Guid.Empty||input.DocumentDate==default||input.Lines is null||input.Lines.Count is <1 or >500||description.Length>500)
+   return Results.ValidationProblem(new Dictionary<string,string[]>{{"document",["سربرگ سند یا تعداد ردیف‌ها معتبر نیست."]}});
+  if((type=="TRANSFER"&&(!input.DestinationWarehouseId.HasValue||input.DestinationWarehouseId==input.SourceWarehouseId))||(type!="TRANSFER"&&input.DestinationWarehouseId.HasValue))
+   return Results.ValidationProblem(new Dictionary<string,string[]>{{"destinationWarehouseId",["انبار مقصد فقط برای انتقال و متفاوت از انبار مبدأ الزامی است."]}});
+  var normalized=new List<InventoryDocumentLineInput>();foreach(var line in input.Lines){if(line.ItemId==Guid.Empty||!decimal.TryParse(line.Quantity,System.Globalization.NumberStyles.Number,System.Globalization.CultureInfo.InvariantCulture,out var q)||q<=0||q!=decimal.Round(q,6)||!decimal.TryParse(line.UnitCost??"0",System.Globalization.NumberStyles.Number,System.Globalization.CultureInfo.InvariantCulture,out var cost)||cost<0||cost!=decimal.Round(cost,8)||(type!="RECEIPT"&&cost!=0))return Results.ValidationProblem(new Dictionary<string,string[]>{{"lines",["تعداد باید مثبت با حداکثر ۶ رقم اعشار باشد؛ بهای واحد فقط در رسید و با حداکثر ۸ رقم اعشار تعیین می‌شود."]}});normalized.Add(line);}
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_DOCUMENTS_CREATE",ct))return Results.Forbid();
+  foreach(var wh in new[]{input.SourceWarehouseId,input.DestinationWarehouseId}.Where(x=>x.HasValue).Select(x=>x!.Value).Distinct()){
+   await using var cmd=new NpgsqlCommand("SELECT 1 FROM inventory_warehouses WHERE tenant_id=@t AND company_id=@c AND id=@id AND is_active FOR KEY SHARE",c,tx);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",wh);if(await cmd.ExecuteScalarAsync(ct) is null)return Results.ValidationProblem(new Dictionary<string,string[]>{{"warehouse",["انبار فعال متعلق به این شرکت یافت نشد."]}});
+  }
+  foreach(var item in normalized.Select(x=>x.ItemId).Distinct()){await using var cmd=new NpgsqlCommand("SELECT 1 FROM inventory_items WHERE tenant_id=@t AND company_id=@c AND id=@id AND is_active",c,tx);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",item);if(await cmd.ExecuteScalarAsync(ct) is null)return Results.ValidationProblem(new Dictionary<string,string[]>{{"item",["یکی از کالاها فعال نیست یا به این شرکت تعلق ندارد."]}});}
+  var id=Guid.NewGuid();try{await using var cmd=new NpgsqlCommand("INSERT INTO inventory_documents(id,tenant_id,company_id,document_number,document_type,document_date,source_warehouse_id,destination_warehouse_id,description,created_by) VALUES(@id,@t,@c,@number,@type,@date,@source,@destination,@description,@actor)",c,tx);cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("number",number!);cmd.Parameters.AddWithValue("type",type!);cmd.Parameters.AddWithValue("date",input.DocumentDate);cmd.Parameters.AddWithValue("source",input.SourceWarehouseId);cmd.Parameters.AddWithValue("destination",(object?)input.DestinationWarehouseId??DBNull.Value);cmd.Parameters.AddWithValue("description",description);cmd.Parameters.AddWithValue("actor",actor);await cmd.ExecuteNonQueryAsync(ct);
+   for(var i=0;i<normalized.Count;i++){var line=normalized[i];await using var cmdLine=new NpgsqlCommand("INSERT INTO inventory_document_lines(tenant_id,company_id,document_id,line_number,item_id,quantity,unit_cost) VALUES(@t,@c,@doc,@line,@item,@qty,@cost)",c,tx);cmdLine.Parameters.AddWithValue("t",tenant);cmdLine.Parameters.AddWithValue("c",companyId);cmdLine.Parameters.AddWithValue("doc",id);cmdLine.Parameters.AddWithValue("line",i+1);cmdLine.Parameters.AddWithValue("item",line.ItemId);cmdLine.Parameters.AddWithValue("qty",decimal.Parse(line.Quantity,System.Globalization.CultureInfo.InvariantCulture));cmdLine.Parameters.AddWithValue("cost",decimal.Parse(line.UnitCost??"0",System.Globalization.CultureInfo.InvariantCulture));await cmdLine.ExecuteNonQueryAsync(ct);}
+  }catch(PostgresException ex)when(ex.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="شماره سند انبار در این شرکت تکراری است."});}
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_DOCUMENT_DRAFTED","INVENTORY_DOCUMENT",id,new{number,type,lines=normalized.Count},ct);await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/inventory/documents/{id}",new{id,number,type,status="DRAFT"});
+ }
+ private static async Task<IResult> PostDocument(Guid companyId,Guid documentId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_DOCUMENTS_POST",ct))return Results.Forbid();
+  string type;Guid source;Guid? destination;string number;DateOnly date;
+  await using(var cmd=new NpgsqlCommand("SELECT document_type,source_warehouse_id,destination_warehouse_id,document_number,document_date,document_status FROM inventory_documents WHERE tenant_id=@t AND company_id=@c AND id=@id FOR UPDATE",c,tx)){
+   cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",documentId);await using var r=await cmd.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();type=r.GetString(0);source=r.GetGuid(1);destination=r.IsDBNull(2)?null:r.GetGuid(2);number=r.GetString(3);date=r.GetFieldValue<DateOnly>(4);if(r.GetString(5)!="DRAFT")return Results.Conflict(new{error="فقط پیش‌نویس قابل ثبت است."});}
+  var lines=new List<(Guid Id,Guid Item,decimal Qty,decimal UnitCost)>();await using(var cmd=new NpgsqlCommand("SELECT id,item_id,quantity,unit_cost FROM inventory_document_lines WHERE tenant_id=@t AND company_id=@c AND document_id=@id ORDER BY line_number",c,tx)){cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",documentId);await using var r=await cmd.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))lines.Add((r.GetGuid(0),r.GetGuid(1),r.GetDecimal(2),r.GetDecimal(3)));}
+  if(lines.Count==0)return Results.Conflict(new{error="سند بدون ردیف قابل ثبت نیست."});
+  foreach(var line in lines){
+   var sourceBalance=await LockBalance(c,tx,tenant,companyId,source,line.Item,ct);
+   if(type=="ISSUE"||type=="TRANSFER"){if(sourceBalance.Quantity<line.Qty)return Results.Conflict(new{error=$"موجودی کالا کافی نیست؛ موجودی: {sourceBalance.Quantity}، درخواست: {line.Qty}."});}
+   if(type=="RECEIPT"){var next=sourceBalance.Quantity+line.Qty;var avg=next==0?0:((sourceBalance.Quantity*sourceBalance.AverageCost)+(line.Qty*line.UnitCost))/next;await UpdateBalance(c,tx,tenant,companyId,source,line.Item,next,avg,ct);await Movement(c,tx,tenant,companyId,source,line.Item,documentId,line.Id,"RECEIPT",line.Qty,line.UnitCost,actor,ct);}
+   else if(type=="ISSUE"){var cost=sourceBalance.AverageCost;await UpdateBalance(c,tx,tenant,companyId,source,line.Item,sourceBalance.Quantity-line.Qty,cost,ct);await Movement(c,tx,tenant,companyId,source,line.Item,documentId,line.Id,"ISSUE",-line.Qty,cost,actor,ct);}
+   else {var cost=sourceBalance.AverageCost;await UpdateBalance(c,tx,tenant,companyId,source,line.Item,sourceBalance.Quantity-line.Qty,cost,ct);await Movement(c,tx,tenant,companyId,source,line.Item,documentId,line.Id,"TRANSFER_OUT",-line.Qty,cost,actor,ct);var destBalance=await LockBalance(c,tx,tenant,companyId,destination!.Value,line.Item,ct);var destQty=destBalance.Quantity+line.Qty;var destAvg=destQty==0?0:((destBalance.Quantity*destBalance.AverageCost)+(line.Qty*cost))/destQty;await UpdateBalance(c,tx,tenant,companyId,destination.Value,line.Item,destQty,destAvg,ct);await Movement(c,tx,tenant,companyId,destination.Value,line.Item,documentId,line.Id,"TRANSFER_IN",line.Qty,cost,actor,ct);}
+  }
+  await using(var cmd=new NpgsqlCommand("UPDATE inventory_documents SET document_status='POSTED',posted_by=@actor,posted_at=now() WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx)){cmd.Parameters.AddWithValue("actor",actor);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",documentId);await cmd.ExecuteNonQueryAsync(ct);}
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_DOCUMENT_POSTED","INVENTORY_DOCUMENT",documentId,new{number,type,date},ct);await tx.CommitAsync(ct);return Results.Ok(new{id=documentId,number,status="POSTED",accountingStatus="NOT_POSTED"});
+ }
+ private static async Task<(decimal Quantity,decimal AverageCost)> LockBalance(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid warehouse,Guid item,CancellationToken ct)
+ {
+  await using(var ins=new NpgsqlCommand("INSERT INTO inventory_stock_balances(tenant_id,company_id,warehouse_id,item_id) VALUES(@t,@c,@w,@i) ON CONFLICT DO NOTHING",c,tx)){ins.Parameters.AddWithValue("t",tenant);ins.Parameters.AddWithValue("c",company);ins.Parameters.AddWithValue("w",warehouse);ins.Parameters.AddWithValue("i",item);await ins.ExecuteNonQueryAsync(ct);}
+  await using var cmd=new NpgsqlCommand("SELECT quantity,average_unit_cost FROM inventory_stock_balances WHERE tenant_id=@t AND company_id=@c AND warehouse_id=@w AND item_id=@i FOR UPDATE",c,tx);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("w",warehouse);cmd.Parameters.AddWithValue("i",item);await using var r=await cmd.ExecuteReaderAsync(ct);await r.ReadAsync(ct);return(r.GetDecimal(0),r.GetDecimal(1));
+ }
+ private static async Task UpdateBalance(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid company,Guid w,Guid i,decimal q,decimal cost,CancellationToken ct)
+ {await using var cmd=new NpgsqlCommand("UPDATE inventory_stock_balances SET quantity=@q,average_unit_cost=@cost,updated_at=now() WHERE tenant_id=@t AND company_id=@c AND warehouse_id=@w AND item_id=@i",c,tx);cmd.Parameters.AddWithValue("q",q);cmd.Parameters.AddWithValue("cost",cost);cmd.Parameters.AddWithValue("t",t);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("w",w);cmd.Parameters.AddWithValue("i",i);await cmd.ExecuteNonQueryAsync(ct);}
+ private static async Task Movement(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid company,Guid w,Guid i,Guid doc,Guid line,string type,decimal qty,decimal cost,Guid actor,CancellationToken ct)
+ {await using var cmd=new NpgsqlCommand("INSERT INTO inventory_stock_movements(tenant_id,company_id,warehouse_id,item_id,document_id,document_line_id,movement_type,quantity_delta,unit_cost,extended_cost,created_by) VALUES(@t,@c,@w,@i,@doc,@line,@type,@qty,@cost,@total,@actor)",c,tx);cmd.Parameters.AddWithValue("t",t);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("w",w);cmd.Parameters.AddWithValue("i",i);cmd.Parameters.AddWithValue("doc",doc);cmd.Parameters.AddWithValue("line",line);cmd.Parameters.AddWithValue("type",type);cmd.Parameters.AddWithValue("qty",qty);cmd.Parameters.AddWithValue("cost",cost);cmd.Parameters.AddWithValue("total",Math.Abs(qty)*cost);cmd.Parameters.AddWithValue("actor",actor);await cmd.ExecuteNonQueryAsync(ct);}
+ private static async Task<IResult> Movements(Guid companyId,Guid? itemId,Guid? warehouseId,DateOnly? fromDate,DateOnly? toDate,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();if(fromDate.HasValue&&toDate.HasValue&&toDate<fromDate)return Results.BadRequest(new{error="بازه تاریخ نامعتبر است."});
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
+  var rows=new List<object>();await using(var cmd=new NpgsqlCommand("""
+   SELECT m.id,m.occurred_at,m.movement_type,m.quantity_delta::text,m.unit_cost::text,m.extended_cost::text,
+          i.item_code,i.item_name,w.warehouse_code,w.warehouse_name,d.document_number
+     FROM inventory_stock_movements m JOIN inventory_items i ON i.tenant_id=m.tenant_id AND i.company_id=m.company_id AND i.id=m.item_id
+     JOIN inventory_warehouses w ON w.tenant_id=m.tenant_id AND w.company_id=m.company_id AND w.id=m.warehouse_id
+     JOIN inventory_documents d ON d.tenant_id=m.tenant_id AND d.company_id=m.company_id AND d.id=m.document_id
+    WHERE m.tenant_id=@t AND m.company_id=@c AND (@item::uuid IS NULL OR m.item_id=@item)
+      AND (@warehouse::uuid IS NULL OR m.warehouse_id=@warehouse)
+      AND (@from::date IS NULL OR m.occurred_at::date>=@from) AND (@to::date IS NULL OR m.occurred_at::date<=@to)
+    ORDER BY m.occurred_at DESC,m.id DESC LIMIT 1000
+   """,c,tx)){cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("item",(object?)itemId??DBNull.Value);cmd.Parameters.AddWithValue("warehouse",(object?)warehouseId??DBNull.Value);cmd.Parameters.AddWithValue("from",(object?)fromDate??DBNull.Value);cmd.Parameters.AddWithValue("to",(object?)toDate??DBNull.Value);await using var r=await cmd.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),date=r.GetDateTime(1),type=r.GetString(2),quantityDelta=r.GetString(3),unitCost=r.GetString(4),totalCost=r.GetString(5),itemCode=r.GetString(6),itemName=r.GetString(7),warehouseCode=r.GetString(8),warehouseName=r.GetString(9),documentNumber=r.GetString(10)});}
+  await tx.CommitAsync(ct);return Results.Ok(rows);
+ }
+ private static async Task Audit(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,string type,string entity,Guid id,object payload,CancellationToken ct)
+ {await using var cmd=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@a,@type,@entity,@id,@payload::jsonb)",c,tx);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("a",actor);cmd.Parameters.AddWithValue("type",type);cmd.Parameters.AddWithValue("entity",entity);cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("payload",System.Text.Json.JsonSerializer.Serialize(payload));await cmd.ExecuteNonQueryAsync(ct);}
+}
+public sealed record InventoryWarehouseInput(string? Code,string? Name,string? Address);
+public sealed record InventoryItemInput(string? Code,string? Name,string? Unit,string? Barcode,string? Category);
+public sealed record InventoryDocumentInput(string? Number,string? Type,DateOnly DocumentDate,Guid SourceWarehouseId,Guid? DestinationWarehouseId,string? Description,List<InventoryDocumentLineInput>? Lines);
+public sealed record InventoryDocumentLineInput(Guid ItemId,string Quantity,string? UnitCost);
