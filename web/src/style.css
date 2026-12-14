@@ -139,3 +139,14 @@
 .invoice-workspace .invoice-balance-note strong{color:#294441}
 .invoice-workspace table{min-width:980px}
 @media(max-width:600px){.invoice-workspace .invoice-section .account-form-grid .wide-field{grid-column:auto}.invoice-workspace .invoice-section-head{align-items:stretch}.invoice-workspace .invoice-section-head>div{flex-basis:100%}}
+
+
+.source-role-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:12px}
+.source-role-card{display:flex;flex-direction:column;gap:9px;padding:14px;border:1px solid var(--border,#d9e0e8);border-radius:12px;background:var(--surface,#fff);min-width:0}
+.source-role-card strong{font-size:14px}
+.source-role-card small{color:var(--muted,#667085);font-size:12px}
+.source-role-card label{display:flex;flex-direction:column;gap:5px;font-size:13px}
+.source-role-card select{width:100%;min-height:38px}
+.source-role-card select[multiple]{min-height:110px}
+.source-journal-workspace .invoice-section ul{padding-right:22px;line-height:2}
+@media(max-width:640px){.source-role-grid{grid-template-columns:1fr}}
