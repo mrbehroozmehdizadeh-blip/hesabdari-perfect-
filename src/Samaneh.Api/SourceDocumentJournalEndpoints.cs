@@ -163,7 +163,8 @@ public static class SourceDocumentJournalEndpoints
     {
         var number = entryNumber?.Trim();
         if (string.IsNullOrWhiteSpace(number) || number.Length > 50 || periodId == Guid.Empty ||
-            lines.Count < 2 || lines.Any(x => x.AccountId == Guid.Empty || x.Debit < 0 || x.Credit < 0 ||
+            lines.Count < 2 || lines.Select(x => x.AccountId).Distinct().Count() != lines.Count ||
+            lines.Any(x => x.AccountId == Guid.Empty || x.Debit < 0 || x.Credit < 0 ||
                 (x.Debit == 0 && x.Credit == 0) || (x.Debit > 0 && x.Credit > 0)) ||
             lines.Sum(x => x.Debit) <= 0 || lines.Sum(x => x.Debit) != lines.Sum(x => x.Credit))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["journal"] = ["شماره سند، دوره مالی و سطرهای متوازن معتبر الزامی است."] });
