@@ -63,6 +63,7 @@ CREATE TABLE cost_allocation_batch_lines(
 );
 CREATE INDEX ix_cost_transactions_period_center ON cost_transactions(tenant_id,company_id,fiscal_period_id,cost_center_id,cost_element_id);
 CREATE INDEX ix_cost_alloc_rules_source ON cost_allocation_rules(tenant_id,company_id,cost_element_id,source_cost_center_id,is_active);
+CREATE INDEX ix_cost_allocation_sources_transaction ON cost_allocation_batch_sources(tenant_id,company_id,source_cost_transaction_id,batch_id);
 
 ALTER TABLE cost_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE cost_allocation_rules ENABLE ROW LEVEL SECURITY;
