@@ -3,8 +3,8 @@ BEGIN;
 
 DO $$
 BEGIN
-    IF (SELECT count(*) FROM authorization_permissions) <> 36 THEN
-        RAISE EXCEPTION 'Expected 36 permissions after inventory permission extension';
+    IF (SELECT count(*) FROM authorization_permissions) <> 38 THEN
+        RAISE EXCEPTION 'Expected 38 permissions after fixed asset permission extension';
     END IF;
 
     IF NOT EXISTS (
