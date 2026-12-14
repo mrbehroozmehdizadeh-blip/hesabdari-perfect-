@@ -27,8 +27,7 @@ CREATE TABLE budget_control_events(
  CONSTRAINT fk_budget_control_event_center FOREIGN KEY(tenant_id,company_id,cost_center_id) REFERENCES cost_centers(tenant_id,company_id,id),
  CONSTRAINT fk_budget_control_event_element FOREIGN KEY(tenant_id,company_id,cost_element_id) REFERENCES cost_elements(tenant_id,company_id,id),
  CONSTRAINT ck_budget_control_event_class CHECK(account_class IN('EXPENSE','REVENUE')),
- CONSTRAINT ck_budget_control_event_action CHECK(control_action IN('WARN','BLOCK')),
- CONSTRAINT uq_budget_control_event_dimension UNIQUE NULLS NOT DISTINCT(tenant_id,company_id,journal_entry_id,account_id,cost_center_id,cost_element_id)
+ CONSTRAINT ck_budget_control_event_action CHECK(control_action IN('WARN','BLOCK'))
 );
 CREATE INDEX ix_budget_control_events_journal ON budget_control_events(tenant_id,company_id,journal_entry_id,created_at DESC);
 ALTER TABLE budget_control_policies ENABLE ROW LEVEL SECURITY;
