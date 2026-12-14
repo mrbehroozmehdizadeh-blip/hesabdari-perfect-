@@ -1,11 +1,10 @@
 -- Rollback-only inventory schema invariants. Executed against the fresh CI PostgreSQL database.
 BEGIN;
 DO $$
-DECLARE t uuid; c uuid; w uuid; i uuid; d uuid; l uuid;
+DECLARE t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); w uuid; i uuid; d uuid; l uuid;
 BEGIN
- SELECT id INTO t FROM tenants LIMIT 1;
- SELECT id INTO c FROM companies WHERE tenant_id=t LIMIT 1;
- IF t IS NULL OR c IS NULL THEN RAISE EXCEPTION 'Inventory invariant fixture requires tenant/company seed'; END IF;
+ INSERT INTO tenants(id,tenant_code,display_name) VALUES(t,'INV-TEST-'||replace(t::text,'-',''),'Inventory invariant test');
+ INSERT INTO companies(id,tenant_id,company_code,legal_name,functional_currency) VALUES(c,t,'INV-TEST','Inventory invariant company','IRR');
  INSERT INTO inventory_warehouses(tenant_id,company_id,warehouse_code,warehouse_name,created_by)
  VALUES(t,c,'INV-TEST','Inventory test warehouse',gen_random_uuid()) RETURNING id INTO w;
  INSERT INTO inventory_items(tenant_id,company_id,item_code,item_name,unit_code,created_by)
@@ -21,6 +20,11 @@ BEGIN
  IF (SELECT quantity*average_unit_cost FROM inventory_stock_balances WHERE tenant_id=t AND company_id=c AND warehouse_id=w AND item_id=i)<>20 THEN
   RAISE EXCEPTION 'Inventory balance valuation invariant failed';
  END IF;
+ BEGIN
+  UPDATE inventory_stock_balances SET quantity=-1 WHERE tenant_id=t AND company_id=c AND warehouse_id=w AND item_id=i;
+  RAISE EXCEPTION 'Inventory negative-stock constraint did not fire';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
  BEGIN
   UPDATE inventory_stock_movements SET quantity_delta=3 WHERE tenant_id=t AND company_id=c AND document_id=d;
   RAISE EXCEPTION 'Inventory movement append-only guard did not fire';
