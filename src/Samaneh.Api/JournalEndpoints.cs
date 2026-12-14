@@ -80,6 +80,7 @@ public static class JournalEndpoints
             EntryNumber = entryNumber,
             EntryDate = input.EntryDate.ToString("yyyy-MM-dd"),
             input.FiscalPeriodId,
+            input.BankStatementLineId,
             CurrencyCode = currency,
             Description = description,
             Lines = lines.Select(x => new
@@ -127,6 +128,47 @@ public static class JournalEndpoints
                 return Results.Conflict(new { error = "دوره مالی بسته است یا تاریخ سند خارج از بازه دوره قرار دارد." });
             if (!string.Equals(currency, functionalCurrency, StringComparison.Ordinal))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["currencyCode"] = ["تا زمان تکمیل گردش تسعیر، ارز سند باید با ارز عملیاتی شرکت یکسان باشد."] });
+        }
+
+        if (input.BankStatementLineId is Guid sourceBankLineId)
+        {
+            await using var source = new NpgsqlCommand("""
+                SELECT l.amount,l.transaction_date,b.ledger_account_id,b.currency_code,
+                       EXISTS(SELECT 1 FROM bank_reconciliation_matches m
+                               WHERE m.tenant_id=l.tenant_id AND m.company_id=l.company_id
+                                 AND m.bank_statement_line_id=l.id),
+                       EXISTS(SELECT 1 FROM journal_entries j
+                               WHERE j.tenant_id=l.tenant_id AND j.company_id=l.company_id
+                                 AND j.source_bank_statement_line_id=l.id)
+                  FROM bank_statement_lines l
+                  JOIN bank_statements st ON st.tenant_id=l.tenant_id AND st.company_id=l.company_id AND st.id=l.statement_id
+                  JOIN bank_accounts b ON b.tenant_id=st.tenant_id AND b.company_id=st.company_id AND b.id=st.bank_account_id
+                 WHERE l.tenant_id=@tenant AND l.company_id=@company AND l.id=@line
+                """, c, tx);
+            source.Parameters.AddWithValue("tenant", tenant);
+            source.Parameters.AddWithValue("company", companyId);
+            source.Parameters.AddWithValue("line", sourceBankLineId);
+            await using var sourceReader = await source.ExecuteReaderAsync(ct);
+            if (!await sourceReader.ReadAsync(ct))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["bankStatementLineId"] = ["سطر بانکی متعلق به این شرکت نیست."] });
+            var bankAmount = sourceReader.GetDecimal(0);
+            var bankDate = sourceReader.GetFieldValue<DateOnly>(1);
+            var bankAccountId = sourceReader.GetGuid(2);
+            var bankCurrency = sourceReader.GetString(3).Trim();
+            var alreadyMatched = sourceReader.GetBoolean(4);
+            var alreadyDrafted = sourceReader.GetBoolean(5);
+            await sourceReader.CloseAsync();
+            if (alreadyMatched || alreadyDrafted)
+                return Results.Conflict(new { error = "برای این سطر بانکی قبلاً تطبیق قطعی یا پیش‌نویس سند اصلاحی ثبت شده است." });
+            var bankLines = lines.Where(x => x.AccountId == bankAccountId).ToArray();
+            var validBankSide = bankLines.Length == 1 &&
+                (bankAmount > 0m
+                    ? bankLines[0].DebitAmount == bankAmount && bankLines[0].CreditAmount == 0m
+                    : bankLines[0].CreditAmount == Math.Abs(bankAmount) && bankLines[0].DebitAmount == 0m);
+            if (!validBankSide || input.EntryDate != bankDate || !string.Equals(currency, bankCurrency, StringComparison.Ordinal))
+                return Results.ValidationProblem(new Dictionary<string, string[]> {
+                    ["bankStatementLineId"] = ["سند باید دقیقاً مبلغ و جهت سطر بانکی، تاریخ تراکنش و ارز حساب بانکی را رعایت کند."]
+                });
         }
 
         var accountIds = lines.Select(x => x.AccountId).Distinct().ToArray();
@@ -234,10 +276,10 @@ public static class JournalEndpoints
             await using (var insert = new NpgsqlCommand("""
                 INSERT INTO journal_entries
                     (id,tenant_id,company_id,fiscal_period_id,entry_number,entry_date,currency_code,
-                     entry_status,description,idempotency_key,request_fingerprint,created_by)
+                     entry_status,description,idempotency_key,request_fingerprint,created_by,source_bank_statement_line_id)
                 VALUES
                     (@id,@tenant,@company,@period,@number,@date,@currency,
-                     'DRAFT',@description,@key,@fingerprint,@actor)
+                     'DRAFT',@description,@key,@fingerprint,@actor,@bankLine)
                 ON CONFLICT (tenant_id,company_id,idempotency_key) DO NOTHING
                 RETURNING id
                 """, c, tx))
@@ -253,6 +295,7 @@ public static class JournalEndpoints
                 insert.Parameters.AddWithValue("key", idempotencyKey);
                 insert.Parameters.AddWithValue("fingerprint", fingerprint);
                 insert.Parameters.AddWithValue("actor", actor);
+                insert.Parameters.AddWithValue("bankLine", (object?)input.BankStatementLineId ?? DBNull.Value);
                 var inserted = await insert.ExecuteScalarAsync(ct);
                 if (inserted is null)
                 {
@@ -997,7 +1040,8 @@ public sealed record CreateJournalDraftRequest(
     string? CurrencyCode,
     string? Description,
     string? IdempotencyKey,
-    List<CreateJournalLineRequest>? Lines);
+    List<CreateJournalLineRequest>? Lines,
+    Guid? BankStatementLineId = null);
 
 public sealed record CreateJournalLineRequest(
     Guid AccountId,

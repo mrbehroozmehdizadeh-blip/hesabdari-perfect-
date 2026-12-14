@@ -52,6 +52,7 @@ public sealed class ApiHealthIntegrationTests : IClassFixture<WebApplicationFact
     [InlineData("accounts")]
     [InlineData("fiscal-periods")]
     [InlineData("journal-entries")]
+    [InlineData("bank-accounts")]
     public async Task CompanyFinancialRoutes_RejectAnonymousRequests(string route)
     {
         var companyId = Guid.NewGuid();
@@ -60,6 +61,7 @@ public sealed class ApiHealthIntegrationTests : IClassFixture<WebApplicationFact
             "accounts" => $"/api/companies/{companyId}/accounts",
             "fiscal-periods" => $"/api/companies/{companyId}/fiscal-periods",
             "journal-entries" => $"/api/companies/{companyId}/journal-entries/{Guid.NewGuid()}",
+            "bank-accounts" => $"/api/companies/{companyId}/bank/accounts",
             _ => throw new ArgumentOutOfRangeException(nameof(route))
         });
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
