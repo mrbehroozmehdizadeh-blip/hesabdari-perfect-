@@ -576,6 +576,7 @@ if (authenticationConfigured)
     CashPositionEndpoints.Map(app);
     BusinessPartnerTreasuryEndpoints.Map(app);
     InvoiceEndpoints.Map(app);
+    SourceDocumentJournalEndpoints.Map(app);
     MembershipEndpoints.Map(app);
 }
 if (allowedOrigins.Length > 0) app.UseCors();
