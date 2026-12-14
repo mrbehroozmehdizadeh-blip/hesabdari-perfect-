@@ -581,6 +581,7 @@ if (authenticationConfigured)
     SourceDocumentJournalEndpoints.Map(app);
     InventoryEndpoints.Map(app);
     FixedAssetEndpoints.Map(app);
+    BudgetEndpoints.Map(app);
     MembershipEndpoints.Map(app);
 }
 if (allowedOrigins.Length > 0) app.UseCors();
