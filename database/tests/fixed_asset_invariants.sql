@@ -7,6 +7,9 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE tablename='fixed_asset_events' AND policyname='tenant_fixed_asset_events') THEN
   RAISE EXCEPTION 'Fixed asset events must have tenant RLS';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_indexes WHERE indexname='uq_fae_acquisition_once') THEN
+  RAISE EXCEPTION 'Each fixed asset must have one acquisition event';
+ END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_fixed_asset_master_guard' AND NOT tgisinternal) THEN
   RAISE EXCEPTION 'Fixed asset master mutations must be guarded';
  END IF;

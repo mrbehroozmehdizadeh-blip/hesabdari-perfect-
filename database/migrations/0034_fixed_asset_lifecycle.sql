@@ -48,9 +48,11 @@ CREATE TABLE fixed_asset_events(
  CONSTRAINT uq_fae_document_number UNIQUE(tenant_id,company_id,document_number),
  CONSTRAINT ck_fae_type CHECK(event_type IN('ACQUISITION','DEPRECIATION','IMPAIRMENT','DISPOSAL','TRANSFER')),
  CONSTRAINT ck_fae_amount CHECK(amount>=0),
+ CONSTRAINT ck_fae_event_amount_positive CHECK((event_type IN('ACQUISITION','DEPRECIATION','IMPAIRMENT') AND amount>0) OR (event_type='DISPOSAL' AND amount>=0) OR (event_type='TRANSFER' AND amount=0)),
  CONSTRAINT ck_fae_depreciation_period CHECK((event_type='DEPRECIATION' AND period_months BETWEEN 1 AND 1200 AND period_start IS NOT NULL AND period_end IS NOT NULL AND period_end>=period_start) OR (event_type<>'DEPRECIATION' AND period_months=0 AND period_start IS NULL AND period_end IS NULL)),
  CONSTRAINT ck_fae_transfer_target CHECK((event_type='TRANSFER' AND target_warehouse_id IS NOT NULL) OR (event_type<>'TRANSFER' AND target_warehouse_id IS NULL))
 );
+CREATE UNIQUE INDEX uq_fae_acquisition_once ON fixed_asset_events(tenant_id,company_id,asset_id) WHERE event_type='ACQUISITION';
 CREATE INDEX ix_fixed_assets_status ON fixed_assets(tenant_id,company_id,asset_status,asset_code);
 CREATE INDEX ix_fae_asset_date ON fixed_asset_events(tenant_id,company_id,asset_id,event_date,created_at);
 
@@ -72,21 +74,25 @@ BEGIN
   IS DISTINCT FROM (OLD.tenant_id,OLD.company_id,OLD.asset_code,OLD.asset_name,OLD.acquisition_date,OLD.acquisition_cost,OLD.residual_value,OLD.useful_life_months,OLD.created_by) THEN
   RAISE EXCEPTION 'Fixed asset identity and acquisition values are immutable';
  END IF;
+ IF TG_OP='UPDATE' AND OLD.asset_status='DISPOSED' AND NEW.asset_status<>'DISPOSED' THEN RAISE EXCEPTION 'Disposed fixed assets cannot be reactivated'; END IF;
+ IF TG_OP='UPDATE' AND OLD.warehouse_id IS DISTINCT FROM NEW.warehouse_id AND NOT EXISTS(SELECT 1 FROM fixed_asset_events WHERE tenant_id=OLD.tenant_id AND company_id=OLD.company_id AND asset_id=OLD.id AND event_type='TRANSFER' AND target_warehouse_id=NEW.warehouse_id) THEN RAISE EXCEPTION 'Warehouse changes require a matching transfer event'; END IF;
+ IF TG_OP='UPDATE' AND OLD.asset_status='ACTIVE' AND NEW.asset_status='DISPOSED' AND NOT EXISTS(SELECT 1 FROM fixed_asset_events WHERE tenant_id=OLD.tenant_id AND company_id=OLD.company_id AND asset_id=OLD.id AND event_type='DISPOSAL') THEN RAISE EXCEPTION 'Disposal status requires a disposal event'; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER trg_fixed_asset_master_guard BEFORE INSERT OR UPDATE OR DELETE ON fixed_assets FOR EACH ROW EXECUTE FUNCTION guard_fixed_asset_master();
 
 CREATE OR REPLACE FUNCTION guard_fixed_asset_event_insert()
 RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE status varchar(12);
+DECLARE status varchar(12); acquisition_cost numeric(28,8);
 BEGIN
  IF TG_OP<>'INSERT' OR current_setting('app.fixed_asset_posting',true) IS DISTINCT FROM 'on' THEN
   RAISE EXCEPTION 'Fixed asset events are append-only and require the authorized lifecycle workflow';
  END IF;
- SELECT asset_status INTO status FROM fixed_assets WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id AND id=NEW.asset_id FOR UPDATE;
+ SELECT asset_status,acquisition_cost INTO status,acquisition_cost FROM fixed_assets WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id AND id=NEW.asset_id FOR UPDATE;
  IF status IS DISTINCT FROM 'ACTIVE' AND NEW.event_type<>'ACQUISITION' THEN
   RAISE EXCEPTION 'Only active fixed assets can receive lifecycle events';
  END IF;
+ IF NEW.event_type='ACQUISITION' AND NEW.amount IS DISTINCT FROM acquisition_cost THEN RAISE EXCEPTION 'Acquisition event must match the fixed asset acquisition cost'; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER trg_fixed_asset_event_guard BEFORE INSERT OR UPDATE OR DELETE ON fixed_asset_events FOR EACH ROW EXECUTE FUNCTION guard_fixed_asset_event_insert();
