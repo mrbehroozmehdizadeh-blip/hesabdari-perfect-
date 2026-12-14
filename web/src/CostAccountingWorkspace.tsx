@@ -4,7 +4,7 @@ type Period={id:string;code:string;status:string};
 type Center={id:string;code:string;name:string;isActive:boolean};
 type Element={id:string;code:string;name:string;type:string;isActive:boolean};
 type Transaction={id:string;number:string;date:string;period:string;costCenterCode:string;costCenterName:string;costElementCode:string;costElementName:string;expenseAccountCode:string;expenseAccountName:string;offsetAccountCode:string;offsetAccountName:string;amount:string;quantity:string;journalEntryId:string|null;journalStatus:string|null};
-type Rule={id:string;elementCode:string;elementName:string;sourceCenterCode:string;targetCenterCode:string;weight:string;isActive:boolean};
+type Rule={id:string;elementCode:string;elementName:string;sourceCenterCode:string;targetCenterCode:string;weight:string|null;basisType:string;driverElementCode:string|null;isActive:boolean};
 type Batch={id:string;number:string;period:string;costElementCode:string;costElementName:string;sourceCostCenterCode:string;sourceCostCenterName:string;amount:string;journalEntryId:string|null;journalStatus:string|null};
 const fmt=(v:string|number)=>{const [a,b=""]=String(v).split(".");const tail=(b??"").replace(/0+$/,"");return a.replace(/\B(?=(\d{3})+(?!\d))/g,"٬")+(tail?"٫"+tail:"");};
 export default function CostAccountingWorkspace(){
