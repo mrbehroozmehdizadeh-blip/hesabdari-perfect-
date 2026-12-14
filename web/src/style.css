@@ -122,3 +122,20 @@
 .partner-treasury .account-form-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:900px){.partner-treasury .account-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.partner-treasury .account-form-grid{grid-template-columns:1fr}}
+
+/* Invoice register, settlement allocation and receivable/payable aging */
+.invoice-workspace .invoice-section{margin-top:20px;padding-top:16px;border-top:1px solid #e8efeb}
+.invoice-workspace .invoice-section h4{margin:0 0 12px;color:#294441;font-size:13px}
+.invoice-workspace .invoice-section .account-form-grid select{width:100%;min-width:0;padding:10px;border:1px solid #dce7e2;border-radius:8px;background:#fff;color:#294441;font:inherit;font-size:12px}
+.invoice-workspace .invoice-section .account-form-grid .wide-field{grid-column:1/-1}
+.invoice-workspace .invoice-actions{display:flex;justify-content:flex-start;gap:8px;margin-top:12px}
+.invoice-workspace .invoice-section-head{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.invoice-workspace .invoice-section-head>div{flex:1}
+.invoice-workspace .invoice-section-head h4{margin-bottom:4px}
+.invoice-workspace .invoice-section-head p,.invoice-workspace .invoice-empty{margin:0;color:#7c8d86;font-size:11px}
+.invoice-workspace .invoice-section-head label{display:grid;gap:5px;color:#61736c;font-size:10px}
+.invoice-workspace .invoice-section-head input{padding:8px;border:1px solid #dce7e2;border-radius:8px;font:inherit}
+.invoice-workspace .invoice-balance-note{color:#61736c;font-size:11px}
+.invoice-workspace .invoice-balance-note strong{color:#294441}
+.invoice-workspace table{min-width:980px}
+@media(max-width:600px){.invoice-workspace .invoice-section .account-form-grid .wide-field{grid-column:auto}.invoice-workspace .invoice-section-head{align-items:stretch}.invoice-workspace .invoice-section-head>div{flex-basis:100%}}
