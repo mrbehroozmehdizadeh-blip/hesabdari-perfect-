@@ -88,7 +88,7 @@ BEGIN
  IF TG_OP<>'INSERT' OR current_setting('app.fixed_asset_posting',true) IS DISTINCT FROM 'on' THEN
   RAISE EXCEPTION 'Fixed asset events are append-only and require the authorized lifecycle workflow';
  END IF;
- SELECT asset_status,acquisition_cost INTO status,acquisition_cost FROM fixed_assets WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id AND id=NEW.asset_id FOR UPDATE;
+ SELECT fa.asset_status,fa.acquisition_cost INTO status,acquisition_cost FROM fixed_assets fa WHERE fa.tenant_id=NEW.tenant_id AND fa.company_id=NEW.company_id AND fa.id=NEW.asset_id FOR UPDATE;
  IF status IS DISTINCT FROM 'ACTIVE' AND NEW.event_type<>'ACQUISITION' THEN
   RAISE EXCEPTION 'Only active fixed assets can receive lifecycle events';
  END IF;
