@@ -202,7 +202,7 @@ public static class SourceDocumentJournalEndpoints
 
         var sourceKey = $"source:{sourceType.ToLowerInvariant()}:{sourceId:N}";
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{sourceKey}|{number}|{entryDate:yyyy-MM-dd}|{periodId:N}|{currency}|{string.Join(';',lines.Select(x=>$"{x.AccountId:N}:{x.Debit}:{x.Credit}"))}"))).ToLowerInvariant();
+            $"{sourceKey}|{number}|{entryDate:yyyy-MM-dd}|{periodId:N}|{currency}|{string.Join(";",lines.Select(x=>$"{x.AccountId:N}:{x.Debit.ToString(System.Globalization.CultureInfo.InvariantCulture)}:{x.Credit.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))}"))).ToLowerInvariant();
         await using (var existing = new NpgsqlCommand("""
             SELECT id,request_fingerprint,entry_status FROM journal_entries
              WHERE tenant_id=@t AND company_id=@c AND idempotency_key=@key
