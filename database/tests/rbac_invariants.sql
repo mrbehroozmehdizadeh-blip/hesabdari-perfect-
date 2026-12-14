@@ -3,8 +3,8 @@ BEGIN;
 
 DO $$
 BEGIN
-    IF (SELECT count(*) FROM authorization_permissions) <> 29 THEN
-        RAISE EXCEPTION 'Expected 29 authorization permissions after partner and treasury permissions';
+    IF (SELECT count(*) FROM authorization_permissions) <> 32 THEN
+        RAISE EXCEPTION 'Expected 32 authorization permissions after invoice permissions';
     END IF;
 
     IF (SELECT count(*) FROM company_roles) <> 11 THEN
