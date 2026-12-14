@@ -72,3 +72,12 @@ The local Compose database uses a simplified development credential model. Do no
 - Due-date summaries are grouped by instrument type, status, and currency. Currency amounts are never combined across currencies.
 - This is a cheque register and expected-obligation tracker only. It does not initiate payments, connect to bank payment rails, or create/post journal entries. Journal integration remains a separately approved workflow.
 - Migration and rollback-only invariant tests are included in PostgreSQL CI. Apply migration 0027 after 0026 on a new development database; this is not a production migration instruction.
+
+
+## Invoice register, settlements and aging (migration 0028)
+- `invoice_documents` stores issued sales/purchase invoices against active customer/supplier partners; invoice source fields and line items are immutable.
+- `invoice_lines` stores quantity, unit price, discount, tax rate, tax and total at exact numeric precision. API rejects values with more precision than the database scale.
+- `invoice_settlements` is append-only. A database trigger locks the invoice row and rejects any settlement that would exceed its outstanding balance, including concurrent attempts.
+- Aging report buckets outstanding balances as not due, 1–30, 31–60, 61–90, and 90+ days; totals remain separated by currency.
+- This module records commercial documents and allocations only. It does not create or post journal entries, perform FX conversion, or initiate bank payments.
+- CI applies migration 0028 after 0027 and runs rollback-only invoice/settlement invariant tests.
