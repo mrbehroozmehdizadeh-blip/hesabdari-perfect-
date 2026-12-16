@@ -142,10 +142,10 @@ public static class PayrollPaymentAccountEndpoints
   var sb=new StringBuilder();sb.AppendLine("Employee Number,Employee Name,Bank,Country,Account Identifier,Amount,Currency,Payment Reference");
   foreach(var x in rows)
   {
-   if(!TryKey(x.Version,out var key))return Results.Problem(statusCode:503,title=$"کلید رمزنگاری نسخه {x.Version} در حلقه کلیدهای سرور موجود نیست.");
+   if(!TryKey(x.Version,out var key))return Results.Problem(statusCode:503,title:$"کلید رمزنگاری نسخه {x.Version} در حلقه کلیدهای سرور موجود نیست.");
    var plain=new byte[x.Cipher.Length];
    try{using var aes=new AesGcm(key,16);aes.Decrypt(x.Nonce,x.Cipher,x.Tag,plain,Aad(t,companyId,x.EmployeeId,x.AccountId,x.Version));}
-   catch(CryptographicException){return Results.Problem(statusCode:500,title="بازیابی امن شناسه حساب بانکی ناموفق بود؛ خروجی تولید نشد.");}
+   catch(CryptographicException){return Results.Problem(statusCode:500,title:"بازیابی امن شناسه حساب بانکی ناموفق بود؛ خروجی تولید نشد.");}
    var account=Encoding.UTF8.GetString(plain);
    sb.AppendLine(string.Join(",",new[]{x.Number,x.Name,x.Bank,x.Country,account,x.Amount,x.Currency,batchNumber}.Select(Csv)));
   }
