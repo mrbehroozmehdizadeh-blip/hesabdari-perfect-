@@ -23,6 +23,12 @@ public static class PayrollPaymentAccountEndpoints
   await using var q=new NpgsqlCommand("SELECT set_config('app.tenant_id',@t,true)",c,tx);
   q.Parameters.AddWithValue("t",t.ToString());await q.ExecuteNonQueryAsync(ct);
  }
+ private static async Task Audit(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,string eventType,Guid entityId,object payload,CancellationToken ct)
+ {
+  await using var q=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@a,@type,'EMPLOYEE_PAYMENT_ACCOUNT',@id,@payload::jsonb)",c,tx);
+  q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",company);q.Parameters.AddWithValue("a",actor);q.Parameters.AddWithValue("type",eventType);q.Parameters.AddWithValue("id",entityId);q.Parameters.AddWithValue("payload",JsonSerializer.Serialize(payload));
+  await q.ExecuteNonQueryAsync(ct);
+ }
  private static bool TryActiveKey(out string version,out byte[] key)
  {
   version=Environment.GetEnvironmentVariable("PAYROLL_BANK_ENCRYPTION_ACTIVE_KEY_VERSION")??"";
