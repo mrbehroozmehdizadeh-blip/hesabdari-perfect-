@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Npgsql;
 
 public static class CostAccountingEndpoints
@@ -6,6 +9,7 @@ public static class CostAccountingEndpoints
  public static void Map(WebApplication app)
  {
   var tx=app.MapGroup("/api/companies/{companyId:guid}/cost-transactions").RequireAuthorization();tx.MapGet("/",ListTransactions);tx.MapPost("/",CreateTransaction);
+  var production=app.MapGroup("/api/companies/{companyId:guid}/production/orders/{orderId:guid}/actual-costs").RequireAuthorization();production.MapGet("/",ListProductionActualCosts);production.MapPost("/",RecordProductionActualCost);
   var rules=app.MapGroup("/api/companies/{companyId:guid}/cost-allocation-rules").RequireAuthorization();rules.MapGet("/",ListRules);rules.MapPost("/",CreateRule);
   var alloc=app.MapGroup("/api/companies/{companyId:guid}/cost-allocations").RequireAuthorization();alloc.MapGet("/",ListAllocations);alloc.MapPost("/",Allocate);
  }
@@ -27,6 +31,59 @@ public static class CostAccountingEndpoints
    await Audit(c,tx,t,companyId,a,"COST_TRANSACTION_CREATED","COST_TRANSACTION",id,new{number,x.Amount,x.CostCenterId,x.CostElementId,journalId},ct);await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/cost-transactions/{id}",new{id,number,journalEntryId=journalId,journalStatus="DRAFT"});
   }catch(PostgresException e)when(e.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="شماره هزینه تکراری است."});}
  }
+ static async Task<IResult> ListProductionActualCosts(Guid companyId,Guid orderId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"COST_TRANSACTIONS_READ",ct))return Results.Forbid();
+  if(!await ExistsOrder(c,tx,t,companyId,orderId,ct))return Results.NotFound();
+  var rows=new List<object>();await using(var q=new NpgsqlCommand("""
+   SELECT x.id,x.cost_class,ct.transaction_number,ct.transaction_date,ct.cost_element_id,e.element_code,e.element_name,
+          ct.amount::text,ct.quantity::text,ct.expense_account_id,ea.account_code,ea.account_name,
+          ct.offset_account_id,oa.account_code,oa.account_name,ct.description,j.id,j.entry_status
+    FROM production_order_actual_costs x
+    JOIN cost_transactions ct ON ct.tenant_id=x.tenant_id AND ct.company_id=x.company_id AND ct.id=x.cost_transaction_id
+    JOIN cost_elements e ON e.tenant_id=ct.tenant_id AND e.company_id=ct.company_id AND e.id=ct.cost_element_id
+    JOIN accounts ea ON ea.tenant_id=ct.tenant_id AND ea.company_id=ct.company_id AND ea.id=ct.expense_account_id
+    JOIN accounts oa ON oa.tenant_id=ct.tenant_id AND oa.company_id=ct.company_id AND oa.id=ct.offset_account_id
+    JOIN journal_entries j ON j.tenant_id=x.tenant_id AND j.company_id=x.company_id AND j.id=x.journal_entry_id
+   WHERE x.tenant_id=@t AND x.company_id=@c AND x.production_order_id=@o ORDER BY ct.transaction_date,ct.created_at
+   """,c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("o",orderId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),costClass=r.GetString(1),number=r.GetString(2),date=r.GetFieldValue<DateOnly>(3),costElementId=r.GetGuid(4),costElementCode=r.GetString(5),costElementName=r.GetString(6),amount=r.GetString(7),quantity=r.GetString(8),expenseAccountId=r.GetGuid(9),expenseAccountCode=r.GetString(10),expenseAccountName=r.GetString(11),offsetAccountId=r.GetGuid(12),offsetAccountCode=r.GetString(13),offsetAccountName=r.GetString(14),description=r.GetString(15),journalEntryId=r.GetGuid(16),journalStatus=r.GetString(17)});}
+  decimal labor=0,overhead=0;await using(var q=new NpgsqlCommand("SELECT coalesce(sum(ct.amount) FILTER(WHERE x.cost_class='LABOR'),0),coalesce(sum(ct.amount) FILTER(WHERE x.cost_class='OVERHEAD'),0) FROM production_order_actual_costs x JOIN cost_transactions ct ON ct.tenant_id=x.tenant_id AND ct.company_id=x.company_id AND ct.id=x.cost_transaction_id WHERE x.tenant_id=@t AND x.company_id=@c AND x.production_order_id=@o",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("o",orderId);await using var r=await q.ExecuteReaderAsync(ct);await r.ReadAsync(ct);labor=r.GetDecimal(0);overhead=r.GetDecimal(1);}
+  decimal material=0;await using(var q=new NpgsqlCommand("SELECT coalesce(sum(extended_cost),0) FROM production_material_consumption_lines WHERE tenant_id=@t AND company_id=@c AND production_order_id=@o",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("o",orderId);material=Convert.ToDecimal(await q.ExecuteScalarAsync(ct));}
+  await tx.CommitAsync(ct);return Results.Ok(new{costs=rows,materialCost=material.ToString(CultureInfo.InvariantCulture),laborCost=labor.ToString(CultureInfo.InvariantCulture),overheadCost=overhead.ToString(CultureInfo.InvariantCulture),totalConversionCost=(labor+overhead).ToString(CultureInfo.InvariantCulture),totalActualManufacturingCost=(material+labor+overhead).ToString(CultureInfo.InvariantCulture)});
+ }
+ static async Task<IResult> RecordProductionActualCost(Guid companyId,Guid orderId,ProductionActualCostInput x,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
+  var number=x.Number?.Trim();var desc=x.Description?.Trim()??"";
+  if(x.IdempotencyKey==Guid.Empty||string.IsNullOrWhiteSpace(number)||number.Length>60||desc.Length>500||x.TransactionDate==default||x.CostElementId==Guid.Empty||x.ExpenseAccountId==Guid.Empty||x.OffsetAccountId==Guid.Empty||x.ExpenseAccountId==x.OffsetAccountId||x.Amount<=0||x.Quantity<0)
+   return Results.BadRequest(new{error="کلید یکتا، شماره، تاریخ، عنصر هزینه، حساب‌ها و مبلغ معتبر الزامی است."});
+  var canonical=string.Join("|",orderId.ToString("N"),x.TransactionDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),x.CostElementId.ToString("N"),x.ExpenseAccountId.ToString("N"),x.OffsetAccountId.ToString("N"),x.Amount.ToString("0.00000000",CultureInfo.InvariantCulture),x.Quantity.ToString("0.00000000",CultureInfo.InvariantCulture),desc);
+  var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"COST_TRANSACTIONS_MANAGE",ct)||!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"JOURNALS_CREATE",ct))return Results.Forbid();
+  var lockKey=t.ToString("N")+companyId.ToString("N")+x.IdempotencyKey.ToString("N");await using(var lk=new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@k,0))",c,tx)){lk.Parameters.AddWithValue("k",lockKey);await lk.ExecuteNonQueryAsync(ct);}
+  await using(var old=new NpgsqlCommand("SELECT id,cost_transaction_id,journal_entry_id,request_fingerprint FROM production_order_actual_costs WHERE tenant_id=@t AND company_id=@c AND idempotency_key=@key",c,tx)){old.Parameters.AddWithValue("t",t);old.Parameters.AddWithValue("c",companyId);old.Parameters.AddWithValue("key",x.IdempotencyKey);await using var r=await old.ExecuteReaderAsync(ct);if(await r.ReadAsync(ct)){var id=r.GetGuid(0);var costId=r.GetGuid(1);var journalId=r.GetGuid(2);var fp=r.GetString(3);await r.CloseAsync();if(fp!=fingerprint)return Results.Conflict(new{error="کلید یکتا قبلاً با اطلاعات متفاوت استفاده شده است."});await tx.CommitAsync(ct);return Results.Ok(new{id,costTransactionId=costId,journalEntryId=journalId,idempotentReplay=true});}}
+  Guid center,period,executionId;string orderStatus,executionStatus,orderNumber;
+  await using(var q=new NpgsqlCommand("SELECT o.cost_center_id,o.fiscal_period_id,o.order_status,o.order_number,r.id,r.execution_status FROM production_orders o JOIN production_execution_runs r ON r.tenant_id=o.tenant_id AND r.company_id=o.company_id AND r.production_order_id=o.id WHERE o.tenant_id=@t AND o.company_id=@c AND o.id=@o FOR UPDATE OF o,r",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("o",orderId);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.Conflict(new{error="سفارش تولید باید اجرای ثبت‌شده داشته باشد."});center=r.GetGuid(0);period=r.GetGuid(1);orderStatus=r.GetString(2);orderNumber=r.GetString(3);executionId=r.GetGuid(4);executionStatus=r.GetString(5);}
+  if(orderStatus!="RELEASED"||executionStatus=="CANCELLED")return Results.Conflict(new{error="ثبت هزینه فقط برای سفارش آزادشده و دارای اجرای معتبر مجاز است."});
+  string? costClass;await using(var q=new NpgsqlCommand("SELECT element_type FROM cost_elements WHERE tenant_id=@t AND company_id=@c AND id=@id AND is_active",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",x.CostElementId);costClass=await q.ExecuteScalarAsync(ct) as string;}
+  if(costClass is not ("LABOR" or "OVERHEAD"))return Results.BadRequest(new{error="عنصر هزینه باید از نوع نیروی انسانی یا سربار باشد."});
+  var currency=await ValidatePeriod(c,tx,t,companyId,period,x.TransactionDate,ct);if(currency is null)return Results.Conflict(new{error="دوره مالی سفارش برای تاریخ هزینه باز و معتبر نیست."});
+  if(!await ActiveCenter(c,tx,t,companyId,center,ct)||!await ValidAccount(c,tx,t,companyId,x.ExpenseAccountId,["EXPENSE"],ct)||!await ValidAccount(c,tx,t,companyId,x.OffsetAccountId,["ASSET","LIABILITY"],ct))return Results.BadRequest(new{error="مرکز هزینه یا حساب‌های بدهکار/بستانکار معتبر نیستند."});
+  var costId=Guid.NewGuid();await Context(c,tx,"app.cost_transaction_posting",ct);
+  try
+  {
+   await using(var q=new NpgsqlCommand("INSERT INTO cost_transactions(id,tenant_id,company_id,transaction_number,transaction_date,fiscal_period_id,cost_center_id,cost_element_id,expense_account_id,offset_account_id,amount,quantity,description,created_by) VALUES(@id,@t,@c,@number,@date,@period,@center,@element,@expense,@offset,@amount,@quantity,@description,@actor)",c,tx)){q.Parameters.AddWithValue("id",costId);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("number",number!);q.Parameters.AddWithValue("date",x.TransactionDate);q.Parameters.AddWithValue("period",period);q.Parameters.AddWithValue("center",center);q.Parameters.AddWithValue("element",x.CostElementId);q.Parameters.AddWithValue("expense",x.ExpenseAccountId);q.Parameters.AddWithValue("offset",x.OffsetAccountId);q.Parameters.AddWithValue("amount",x.Amount);q.Parameters.AddWithValue("quantity",x.Quantity);q.Parameters.AddWithValue("description","سفارش تولید "+orderNumber+" · "+desc);q.Parameters.AddWithValue("actor",a);await q.ExecuteNonQueryAsync(ct);}
+   var lines=new List<JournalLine>{new(x.ExpenseAccountId,x.Amount,0,center,x.CostElementId,"ثبت "+costClass+" سفارش تولید "+orderNumber),new(x.OffsetAccountId,0,x.Amount,null,null,"حساب مقابل هزینه تولید")};
+   var journalId=await CreateJournal(c,tx,t,companyId,a,period,x.TransactionDate,currency,"هزینه واقعی تولید "+orderNumber,costId,null,lines,ct);
+   var id=Guid.NewGuid();await using(var q=new NpgsqlCommand("INSERT INTO production_order_actual_costs(id,tenant_id,company_id,production_order_id,execution_run_id,cost_transaction_id,journal_entry_id,cost_class,idempotency_key,request_fingerprint,created_by) VALUES(@id,@t,@c,@order,@run,@cost,@journal,@class,@key,@fp,@actor)",c,tx)){q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("order",orderId);q.Parameters.AddWithValue("run",executionId);q.Parameters.AddWithValue("cost",costId);q.Parameters.AddWithValue("journal",journalId);q.Parameters.AddWithValue("class",costClass);q.Parameters.AddWithValue("key",x.IdempotencyKey);q.Parameters.AddWithValue("fp",fingerprint);q.Parameters.AddWithValue("actor",a);await q.ExecuteNonQueryAsync(ct);}
+   await Audit(c,tx,t,companyId,a,"PRODUCTION_ACTUAL_COST_CAPTURED","PRODUCTION_ORDER_ACTUAL_COST",id,new{orderId,costTransactionId=costId,journalEntryId=journalId,costClass,x.Amount,x.Quantity,x.CostElementId},ct);
+   await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/production/orders/{orderId}/actual-costs/{id}",new{id,costTransactionId=costId,journalEntryId=journalId,journalStatus="DRAFT",costClass,amount=x.Amount.ToString(CultureInfo.InvariantCulture),idempotentReplay=false});
+  }catch(PostgresException e)when(e.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="شماره هزینه یا شناسه تکرارناپذیر قبلاً ثبت شده است."});}
+ }
+ static async Task<bool> ExistsOrder(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid company,Guid order,CancellationToken ct){await using var q=new NpgsqlCommand("SELECT 1 FROM production_orders WHERE tenant_id=@t AND company_id=@c AND id=@o",c,tx);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",company);q.Parameters.AddWithValue("o",order);return await q.ExecuteScalarAsync(ct)is not null;}
  static async Task<IResult> ListRules(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"COST_ALLOCATIONS_READ",ct))return Results.Forbid();
   var rows=await ReadRules(c,tx,t,companyId,ct);await tx.CommitAsync(ct);return Results.Ok(rows);
@@ -85,6 +142,7 @@ public static class CostAccountingEndpoints
  private sealed record AllocationRule(Guid TargetCenterId,decimal Weight);
  private sealed record SourceCost(Guid Id,Guid ExpenseAccountId,decimal Amount);
 }
+public sealed record ProductionActualCostInput(Guid IdempotencyKey,string? Number,DateOnly TransactionDate,Guid CostElementId,Guid ExpenseAccountId,Guid OffsetAccountId,decimal Amount,decimal Quantity,string? Description);
 public sealed record CostTransactionInput(string? Number,DateOnly TransactionDate,Guid FiscalPeriodId,Guid CostCenterId,Guid CostElementId,Guid ExpenseAccountId,Guid OffsetAccountId,decimal Amount,decimal Quantity,string? Description);
 public sealed record CostAllocationRuleInput(Guid CostElementId,Guid SourceCostCenterId,Guid TargetCostCenterId,decimal Weight);
 public sealed record CostAllocationInput(string? Number,DateOnly AllocationDate,Guid FiscalPeriodId,Guid CostElementId,Guid SourceCostCenterId);
