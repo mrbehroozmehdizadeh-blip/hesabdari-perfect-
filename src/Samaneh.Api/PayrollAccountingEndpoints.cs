@@ -91,10 +91,10 @@ public static class PayrollAccountingEndpoints
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
   await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
   if(!await Permission(c,tx,t,companyId,a,"PAYROLL_MANAGE",ct)||!await Permission(c,tx,t,companyId,a,"JOURNALS_CREATE",ct))return Results.Forbid();
-  string status,currency,runNumber;Guid fiscalPeriod;DateOnly date;decimal gross,deductions,tax,employer,net;
+  string status,currency,runNumber,payrollPeriodStatus,fiscalPeriodStatus;Guid fiscalPeriod;DateOnly date;decimal gross,deductions,tax,employer,net;
   await using(var q=new NpgsqlCommand("""
    SELECT r.run_status,r.currency_code,r.run_number,r.gross_earnings,r.employee_deductions,r.income_tax,
-          r.employer_contributions,r.net_pay,p.fiscal_period_id,p.period_end,f.period_status
+          r.employer_contributions,r.net_pay,p.fiscal_period_id,p.period_end,p.period_status,f.period_status
      FROM payroll_runs r JOIN payroll_periods p ON p.tenant_id=r.tenant_id AND p.company_id=r.company_id AND p.id=r.payroll_period_id
      JOIN fiscal_periods f ON f.tenant_id=p.tenant_id AND f.company_id=p.company_id AND f.id=p.fiscal_period_id
     WHERE r.tenant_id=@t AND r.company_id=@c AND r.id=@run
