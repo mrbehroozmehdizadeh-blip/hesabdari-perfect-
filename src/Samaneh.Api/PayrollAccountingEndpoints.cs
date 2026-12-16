@@ -104,8 +104,8 @@ public static class PayrollAccountingEndpoints
    q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("run",runId);
    await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();
    status=r.GetString(0);currency=r.GetString(1);runNumber=r.GetString(2);gross=r.GetDecimal(3);deductions=r.GetDecimal(4);
-   tax=r.GetDecimal(5);employer=r.GetDecimal(6);net=r.GetDecimal(7);fiscalPeriod=r.GetGuid(8);date=r.GetFieldValue<DateOnly>(9);
-   if(status!="APPROVED"||r.GetString(10)!="OPEN")return Results.Conflict(new{error="فقط حقوق تأییدشده در دوره مالی باز قابل تبدیل به پیش‌نویس سند است."});
+   tax=r.GetDecimal(5);employer=r.GetDecimal(6);net=r.GetDecimal(7);fiscalPeriod=r.GetGuid(8);date=r.GetFieldValue<DateOnly>(9);payrollPeriodStatus=r.GetString(10);fiscalPeriodStatus=r.GetString(11);
+   if(status!="APPROVED"||payrollPeriodStatus!="OPEN"||fiscalPeriodStatus!="OPEN")return Results.Conflict(new{error="فقط حقوق تأییدشده در دوره مالی باز قابل تبدیل به پیش‌نویس سند است."});
   }
   await using(var q=new NpgsqlCommand("SELECT id,entry_number,entry_status FROM journal_entries WHERE tenant_id=@t AND company_id=@c AND source_payroll_run_id=@run",c,tx))
   {
