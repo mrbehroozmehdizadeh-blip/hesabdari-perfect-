@@ -59,7 +59,12 @@ public static class PayrollPaymentAccountEndpoints
   var normalized=new string(value.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
   return normalized.Length<=4?normalized:new string('*',normalized.Length-4)+normalized[^4..];
  }
- private static string Csv(string value)=>"\""+value.Replace("\"","\"\"")+"\"";
+ private static string Csv(string value)
+ {
+  // Quoting alone does not prevent spreadsheet formula injection.
+  var safe=value.Length>0&&value[0] is '=' or '+' or '-' or '@' or '\\t' or '\\r' ? "'"+value : value;
+  return "\\\""+safe.Replace("\\\"","\\\"\\\"")+"\\\"";
+ }
  private static async Task Audit(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid co,Guid a,string type,Guid id,object payload,CancellationToken ct)
  {
   await using var q=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@a,@type,'EMPLOYEE_PAYMENT_ACCOUNT',@id,@p::jsonb)",c,tx);
