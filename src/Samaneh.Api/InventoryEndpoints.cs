@@ -106,7 +106,7 @@ public static class InventoryEndpoints
   foreach(var line in lines){
    var sourceBalance=await LockBalance(c,tx,tenant,companyId,source,line.Item,ct);
    if(type=="ISSUE"||type=="TRANSFER"){
-    decimal reserved;await using(var q=new NpgsqlCommand("SELECT coalesce(sum(reserved_quantity),0) FROM production_reservations WHERE tenant_id=@t AND company_id=@c AND warehouse_id=@w AND item_id=@item AND reservation_status='ACTIVE'",c,tx)){q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("w",source);q.Parameters.AddWithValue("item",line.Item);reserved=Convert.ToDecimal(await q.ExecuteScalarAsync(ct));}
+    decimal reserved;await using(var q=new NpgsqlCommand("SELECT coalesce(sum(reserved_quantity-consumed_quantity),0) FROM production_reservations WHERE tenant_id=@t AND company_id=@c AND warehouse_id=@w AND item_id=@item AND reservation_status='ACTIVE'",c,tx)){q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("w",source);q.Parameters.AddWithValue("item",line.Item);reserved=Convert.ToDecimal(await q.ExecuteScalarAsync(ct));}
     var available=sourceBalance.Quantity-reserved;if(available<line.Qty)return Results.Conflict(new{error=$"موجودی آزاد کالا کافی نیست؛ موجودی فیزیکی: {sourceBalance.Quantity}، رزرو تولید: {reserved}، موجودی آزاد: {available}، درخواست: {line.Qty}."});
    }
    if(type=="RECEIPT"){var next=sourceBalance.Quantity+line.Qty;var avg=next==0?0:((sourceBalance.Quantity*sourceBalance.AverageCost)+(line.Qty*line.UnitCost))/next;await UpdateBalance(c,tx,tenant,companyId,source,line.Item,next,avg,ct);await Movement(c,tx,tenant,companyId,source,line.Item,documentId,line.Id,"RECEIPT",line.Qty,line.UnitCost,actor,ct);}
