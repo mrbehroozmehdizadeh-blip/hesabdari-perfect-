@@ -86,9 +86,9 @@ public static class PayrollPaymentAccountEndpoints
   if(country is null||country.Length!=2||!country.All(char.IsAsciiLetter)||currency is null||currency.Length!=3||!currency.All(char.IsAsciiLetter)||
      string.IsNullOrWhiteSpace(bank)||bank.Length>160||identifier.Length<5||identifier.Length>80)
    return Results.BadRequest(new{error="کشور، ارز، نام بانک و شناسه حساب معتبر الزامی است."});
-  if(!TryActiveKey(out var version,out var key))return Results.Problem(statusCode:503,title:"کلید رمزنگاری حساب‌های بانکی پرسنل روی سرور پیکربندی نشده یا معتبر نیست.");
   await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
   if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PAYROLL_BANK_ACCOUNT_MANAGE",ct))return Results.Forbid();
+  if(!TryActiveKey(out var version,out var key))return Results.Problem(statusCode:503,title:"کلید رمزنگاری حساب‌های بانکی پرسنل روی سرور پیکربندی نشده یا معتبر نیست.");
   await using(var q=new NpgsqlCommand("SELECT 1 FROM employees WHERE tenant_id=@t AND company_id=@c AND id=@e AND employee_status='ACTIVE'",c,tx))
   {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("e",employeeId);if(await q.ExecuteScalarAsync(ct)is null)return Results.NotFound();}
   var id=Guid.NewGuid();var nonce=RandomNumberGenerator.GetBytes(12);var tag=new byte[16];var cipher=new byte[Encoding.UTF8.GetByteCount(identifier)];
@@ -108,10 +108,10 @@ public static class PayrollPaymentAccountEndpoints
  private static async Task<IResult> ExportInstructions(Guid companyId,Guid batchId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
-  if(!TryActiveKey(out _,out _))return Results.Problem(statusCode:503,title:"کلید رمزنگاری حساب‌های بانکی پرسنل روی سرور پیکربندی نشده یا معتبر نیست.");
   await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
   if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PAYROLL_PAYMENT_MANAGE",ct)||
      !await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PAYROLL_BANK_ACCOUNT_READ",ct))return Results.Forbid();
+  if(!TryActiveKey(out _,out _))return Results.Problem(statusCode:503,title:"کلید رمزنگاری حساب‌های بانکی پرسنل روی سرور پیکربندی نشده یا معتبر نیست.");
   string batchNumber,batchCurrency,batchStatus;
   await using(var q=new NpgsqlCommand("SELECT batch_number,currency_code,batch_status FROM payroll_payment_batches WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx))
   {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",batchId);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();batchNumber=r.GetString(0);batchCurrency=r.GetString(1);batchStatus=r.GetString(2);}
