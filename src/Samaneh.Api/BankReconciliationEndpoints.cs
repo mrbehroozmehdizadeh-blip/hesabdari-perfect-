@@ -152,7 +152,7 @@ public static class BankReconciliationEndpoints
                   JOIN bank_accounts b ON b.tenant_id=s.tenant_id AND b.company_id=s.company_id AND b.id=s.bank_account_id
                   LEFT JOIN bank_statement_lines l ON l.tenant_id=s.tenant_id AND l.company_id=s.company_id AND l.statement_id=s.id
                  WHERE s.tenant_id=@t AND s.company_id=@c
-                 GROUP BY s.id,b.bank_name,b.account_title
+                 GROUP BY s.id,b.bank_name,b.account_title,b.currency_code
                  ORDER BY s.statement_date DESC,s.imported_at DESC
                 """,c,tx))
             {
