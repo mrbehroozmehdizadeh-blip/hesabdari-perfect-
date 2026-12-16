@@ -9,7 +9,7 @@ public static class PayrollCalculationEndpoints
  private sealed record Bracket(decimal Lower,decimal? Upper,decimal Rate,decimal Offset);
  private sealed record Line(string Code,string Name,string Type,string Method,Guid? Component,Guid? Rule,decimal Base,decimal Rate,decimal Qty,decimal Amount,bool Taxable,bool Insurable);
  private sealed record ResultRow(Emp Employee,decimal Base,decimal Earnings,decimal Deductions,decimal Tax,decimal Employer,decimal Net,decimal Taxable,decimal Insurable,List<Line> Lines);
- public static void Map(WebApplication app){var g=app.MapGroup("/api/companies/{companyId:guid}/payroll").RequireAuthorization();g.MapPost("/periods/{periodId:guid}/calculate",Calculate);g.MapGet("/periods/{periodId:guid}/runs",ListRuns);}
+ public static void Map(WebApplication app){var g=app.MapGroup("/api/companies/{companyId:guid}/payroll").RequireAuthorization();g.MapPost("/periods/{periodId:guid}/calculate",Calculate);g.MapGet("/periods/{periodId:guid}/runs",ListRuns);g.MapGet("/runs/{runId:guid}",GetRun);}
  private static bool Identity(ClaimsPrincipal p,out Guid t,out Guid a){t=Guid.Empty;a=Guid.Empty;return Guid.TryParse(p.FindFirst("tenant_id")?.Value,out t)&&Guid.TryParse(p.FindFirst("sub")?.Value??p.FindFirst(ClaimTypes.NameIdentifier)?.Value,out a);}
  private static async Task Tenant(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,CancellationToken ct){await using var q=new NpgsqlCommand("SELECT set_config('app.tenant_id',@t,true)",c,tx);q.Parameters.AddWithValue("t",t.ToString());await q.ExecuteNonQueryAsync(ct);}
  private static decimal R(decimal x)=>decimal.Round(x,8,MidpointRounding.AwayFromZero);
@@ -18,6 +18,28 @@ public static class PayrollCalculationEndpoints
  private static async Task<IResult> ListRuns(Guid companyId,Guid periodId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PAYROLL_READ",ct))return Results.Forbid();
   var rows=new List<object>();await using(var q=new NpgsqlCommand("SELECT id,run_number,jurisdiction_code,run_status,currency_code,gross_earnings::text,employee_deductions::text,income_tax::text,employer_contributions::text,net_pay::text,employee_count,created_at FROM payroll_runs WHERE tenant_id=@t AND company_id=@c AND payroll_period_id=@p",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("p",periodId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),number=r.GetString(1),jurisdiction=r.GetString(2),status=r.GetString(3),currency=r.GetString(4),gross=r.GetString(5),deductions=r.GetString(6),tax=r.GetString(7),employer=r.GetString(8),net=r.GetString(9),employees=r.GetInt32(10),createdAt=r.GetDateTime(11)});}await tx.CommitAsync(ct);return Results.Ok(rows);
+ }
+ private static async Task<IResult> GetRun(Guid companyId,Guid runId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PAYROLL_READ",ct))return Results.Forbid();
+  object? head=null;
+  await using(var q=new NpgsqlCommand("SELECT id,run_number,run_status,currency_code,gross_earnings::text,employee_deductions::text,income_tax::text,employer_contributions::text,net_pay::text,employee_count,jurisdiction_code,created_at,approved_by,approved_at FROM payroll_runs WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx)){
+   q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",runId);await using var r=await q.ExecuteReaderAsync(ct);
+   if(!await r.ReadAsync(ct))return Results.NotFound();
+   head=new{id=r.GetGuid(0),number=r.GetString(1),status=r.GetString(2),currency=r.GetString(3),gross=r.GetString(4),deductions=r.GetString(5),tax=r.GetString(6),employerContributions=r.GetString(7),netPay=r.GetString(8),employeeCount=r.GetInt32(9),jurisdiction=r.GetString(10),createdAt=r.GetDateTime(11),approvedBy=r.IsDBNull(12)?(Guid?)null:r.GetGuid(12),approvedAt=r.IsDBNull(13)?(DateTime?)null:r.GetDateTime(13)};
+  }
+  var employees=new List<object>();
+  await using(var q=new NpgsqlCommand("SELECT id,employee_number,employee_name,currency_code,salary_basis,base_pay::text,earnings_total::text,employee_deductions::text,income_tax::text,employer_contributions::text,net_pay::text,taxable_base::text,insurable_base::text FROM payroll_run_employee_results WHERE tenant_id=@t AND company_id=@c AND payroll_run_id=@id ORDER BY employee_number",c,tx)){
+   q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",runId);await using var r=await q.ExecuteReaderAsync(ct);
+   while(await r.ReadAsync(ct))employees.Add(new{id=r.GetGuid(0),employeeNumber=r.GetString(1),employeeName=r.GetString(2),currency=r.GetString(3),salaryBasis=r.GetString(4),basePay=r.GetString(5),earnings=r.GetString(6),deductions=r.GetString(7),tax=r.GetString(8),employerContributions=r.GetString(9),netPay=r.GetString(10),taxableBase=r.GetString(11),insurableBase=r.GetString(12)});
+  }
+  var lines=new List<object>();
+  await using(var q=new NpgsqlCommand("SELECT r.employee_number,r.employee_name,l.line_number,l.line_code,l.line_name,l.line_type,l.calculation_method,l.calculation_base::text,l.rate_percent::text,l.quantity::text,l.amount::text,l.is_taxable,l.is_insurable FROM payroll_run_lines l JOIN payroll_run_employee_results r ON r.tenant_id=l.tenant_id AND r.company_id=l.company_id AND r.id=l.employee_result_id WHERE l.tenant_id=@t AND l.company_id=@c AND l.payroll_run_id=@id ORDER BY r.employee_number,l.line_number",c,tx)){
+   q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",runId);await using var r=await q.ExecuteReaderAsync(ct);
+   while(await r.ReadAsync(ct))lines.Add(new{employeeNumber=r.GetString(0),employeeName=r.GetString(1),lineNumber=r.GetInt32(2),code=r.GetString(3),name=r.GetString(4),type=r.GetString(5),method=r.GetString(6),calculationBase=r.GetString(7),rate=r.GetString(8),quantity=r.GetString(9),amount=r.GetString(10),taxable=r.GetBoolean(11),insurable=r.GetBoolean(12)});
+  }
+  await tx.CommitAsync(ct);return Results.Ok(new{run=head,employees,lines});
  }
  private static async Task<IResult> Calculate(Guid companyId,Guid periodId,CalculatePayrollInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
   if(!Identity(user,out var t,out var actor)||ds is null)return Results.Unauthorized();var jurisdiction=input.JurisdictionCode?.Trim().ToUpperInvariant();if(string.IsNullOrWhiteSpace(jurisdiction)||jurisdiction.Length>12||!Guid.TryParse(input.IdempotencyKey,out var key)||key==Guid.Empty)return Results.BadRequest(new{error="کد حوزه قانونی و کلید یکتای محاسبه معتبر الزامی است."});
