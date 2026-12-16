@@ -62,13 +62,8 @@ public static class PayrollPaymentAccountEndpoints
  private static string Csv(string value)
  {
   // Quoting alone does not prevent spreadsheet formula injection.
-  var safe=value.Length>0&&value[0] is '=' or '+' or '-' or '@' or '\\t' or '\\r' ? "'"+value : value;
-  return "\\\""+safe.Replace("\\\"","\\\"\\\"")+"\\\"";
- }
- private static async Task Audit(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid co,Guid a,string type,Guid id,object payload,CancellationToken ct)
- {
-  await using var q=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@a,@type,'EMPLOYEE_PAYMENT_ACCOUNT',@id,@p::jsonb)",c,tx);
-  q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("a",a);q.Parameters.AddWithValue("type",type);q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("p",JsonSerializer.Serialize(payload));await q.ExecuteNonQueryAsync(ct);
+  var safe=value.Length>0&&(value[0] is '=' or '+' or '-' or '@' or '\t' or '\r') ? "'"+value : value;
+  return "\""+safe.Replace("\"","\"\"")+"\"";
  }
  private static async Task<IResult> List(Guid companyId,Guid employeeId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
