@@ -147,13 +147,13 @@ public static class BankReconciliationEndpoints
             var rows=new List<object>();
             await using(var q=new NpgsqlCommand("""
                 SELECT s.id,s.bank_account_id,b.bank_name,b.account_title,s.statement_reference,s.statement_date,
-                       s.currency_code,s.opening_balance::text,s.closing_balance::text,count(l.id)::int
+                       b.currency_code,s.opening_balance::text,s.closing_balance::text,count(l.id)::int
                   FROM bank_statements s
                   JOIN bank_accounts b ON b.tenant_id=s.tenant_id AND b.company_id=s.company_id AND b.id=s.bank_account_id
                   LEFT JOIN bank_statement_lines l ON l.tenant_id=s.tenant_id AND l.company_id=s.company_id AND l.statement_id=s.id
                  WHERE s.tenant_id=@t AND s.company_id=@c
                  GROUP BY s.id,b.bank_name,b.account_title
-                 ORDER BY s.statement_date DESC,s.created_at DESC
+                 ORDER BY s.statement_date DESC,s.imported_at DESC
                 """,c,tx))
             {
                 q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);
