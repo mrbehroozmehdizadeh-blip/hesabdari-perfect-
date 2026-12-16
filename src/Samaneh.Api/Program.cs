@@ -592,6 +592,7 @@ if (authenticationConfigured)
     ProductionCostAnalysisEndpoints.Map(app);
     PayrollEndpoints.Map(app);
     PayrollCalendarEndpoints.Map(app);
+    PayrollCalculationEndpoints.Map(app);
     MembershipEndpoints.Map(app);
 }
 if (allowedOrigins.Length > 0) app.UseCors();
