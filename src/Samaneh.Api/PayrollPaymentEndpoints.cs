@@ -19,7 +19,7 @@ public static class PayrollPaymentEndpoints
  private static async Task Audit(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid co,Guid a,string type,string entity,Guid id,string payload,CancellationToken ct){await using var q=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@a,@type,@entity,@id,@payload::jsonb)",c,tx);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("a",a);q.Parameters.AddWithValue("type",type);q.Parameters.AddWithValue("entity",entity);q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("payload",payload);await q.ExecuteNonQueryAsync(ct);}
  private static async Task<IResult> List(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await Perm(c,tx,t,companyId,a,"PAYROLL_PAYMENT_READ",ct))return Results.Forbid();
-  var rows=new List<object>();await using var q=new NpgsqlCommand("""
+  var rows=new List<object>();await using(var q=new NpgsqlCommand("""
    SELECT b.id,b.batch_number,b.payroll_run_id,r.run_number,b.bank_account_id,k.bank_name,k.account_title,b.currency_code,
           b.total_amount::text,b.line_count,b.batch_status,b.created_at,count(l.id) FILTER(WHERE l.line_status='SETTLED')::int
    FROM payroll_payment_batches b JOIN payroll_runs r ON r.tenant_id=b.tenant_id AND r.company_id=b.company_id AND r.id=b.payroll_run_id
