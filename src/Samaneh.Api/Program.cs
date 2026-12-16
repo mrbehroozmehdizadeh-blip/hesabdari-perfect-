@@ -586,6 +586,7 @@ if (authenticationConfigured)
     CostAccountingEndpoints.Map(app);
     ProductionEndpoints.Map(app);
     ProductionExecutionEndpoints.Map(app);
+    ProductionMaterialConsumptionEndpoints.Map(app);
     MembershipEndpoints.Map(app);
 }
 if (allowedOrigins.Length > 0) app.UseCors();
