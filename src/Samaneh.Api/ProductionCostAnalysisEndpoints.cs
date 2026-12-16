@@ -1,0 +1,69 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Npgsql;
+
+public static class ProductionCostAnalysisEndpoints
+{
+ public static void Map(WebApplication app)
+ {
+  var g=app.MapGroup("/api/companies/{companyId:guid}/production/orders/{orderId:guid}/cost-analysis").RequireAuthorization();
+  g.MapGet("/",Get);g.MapPost("/snapshots",CreateSnapshot);
+ }
+ private sealed record MaterialLine(Guid MaterialLineId,string ItemCode,string ItemName,decimal PlannedQuantity,decimal ActualQuantity,decimal QuantityVariance,decimal PlannedUnitCost,decimal ActualUnitCost,decimal PlannedCost,decimal ActualCost,decimal PriceVariance,decimal QuantityVarianceCost,decimal TotalCostVariance);
+ private sealed record Report(Guid ProductionOrderId,string OrderNumber,string ExecutionStatus,decimal PlannedMaterialCost,decimal ActualMaterialCost,decimal MaterialCostVariance,decimal? MaterialCostVariancePercent,decimal LaborCost,decimal OverheadCost,decimal TotalActualManufacturingCost,decimal PlannedOutputQuantity,decimal GoodOutputQuantity,decimal ScrapQuantity,decimal YieldRate,decimal OutputQuantityVariance,decimal? ActualUnitCost,Guid? WipBatchId,string? WipStatus,bool WipApplied,List<MaterialLine> Materials);
+ private static bool Identity(ClaimsPrincipal p,out Guid t,out Guid a){t=Guid.Empty;a=Guid.Empty;return Guid.TryParse(p.FindFirst("tenant_id")?.Value,out t)&&Guid.TryParse(p.FindFirst("sub")?.Value??p.FindFirst(ClaimTypes.NameIdentifier)?.Value,out a);}
+ private static async Task Tenant(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,CancellationToken ct){await using var q=new NpgsqlCommand("SELECT set_config('app.tenant_id',@t,true)",c,tx);q.Parameters.AddWithValue("t",t.ToString());await q.ExecuteNonQueryAsync(ct);}
+ private static async Task Audit(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid co,Guid a,Guid id,object p,CancellationToken ct){await using var q=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@a,'PRODUCTION_COST_VARIANCE_SNAPSHOT_CREATED','PRODUCTION_COST_VARIANCE_SNAPSHOT',@id,@p::jsonb)",c,tx);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("a",a);q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("p",JsonSerializer.Serialize(p));await q.ExecuteNonQueryAsync(ct);}
+ private static async Task<Report?> Build(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid co,Guid order,CancellationToken ct)
+ {
+  string orderNo,runStatus;decimal plannedQty,plannedMaterial,good=0,scrap=0;Guid? wipId=null;string? wipStatus=null;
+  await using(var q=new NpgsqlCommand("""
+   SELECT o.order_number,r.id,r.execution_status,o.planned_quantity,o.planned_material_cost,
+          fr.good_quantity,fr.scrap_quantity,w.id,w.batch_status
+    FROM production_orders o JOIN production_execution_runs r
+     ON r.tenant_id=o.tenant_id AND r.company_id=o.company_id AND r.production_order_id=o.id
+    LEFT JOIN production_finished_goods_receipts fr
+     ON fr.tenant_id=o.tenant_id AND fr.company_id=o.company_id AND fr.production_order_id=o.id
+    LEFT JOIN production_wip_batches w
+     ON w.tenant_id=o.tenant_id AND w.company_id=o.company_id AND w.production_order_id=o.id
+   WHERE o.tenant_id=@t AND o.company_id=@c AND o.id=@o
+   """,c,tx))
+  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return null;orderNo=r.GetString(0);runStatus=r.GetString(2);plannedQty=r.GetDecimal(3);plannedMaterial=r.GetDecimal(4);if(!r.IsDBNull(5))good=r.GetDecimal(5);if(!r.IsDBNull(6))scrap=r.GetDecimal(6);if(!r.IsDBNull(7))wipId=r.GetGuid(7);if(!r.IsDBNull(8))wipStatus=r.GetString(8);}
+  var lines=new List<MaterialLine>();decimal actualMaterial=0;await using(var q=new NpgsqlCommand("""
+   SELECT m.id,i.item_code,i.item_name,m.planned_quantity,m.average_unit_cost,m.estimated_cost,
+          coalesce(sum(x.quantity),0),coalesce(sum(x.extended_cost),0)
+    FROM production_order_materials m JOIN inventory_items i
+     ON i.tenant_id=m.tenant_id AND i.company_id=m.company_id AND i.id=m.material_item_id
+    LEFT JOIN production_material_consumption_lines x
+     ON x.tenant_id=m.tenant_id AND x.company_id=m.company_id AND x.production_order_id=m.production_order_id AND x.production_order_material_id=m.id
+   WHERE m.tenant_id=@t AND m.company_id=@c AND m.production_order_id=@o
+   GROUP BY m.id,i.item_code,i.item_name,m.line_number
+   ORDER BY m.line_number
+   """,c,tx))
+  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct)){var planned=r.GetDecimal(3);var plannedUnit=r.GetDecimal(4);var plannedCost=r.GetDecimal(5);var actualQty=r.GetDecimal(6);var actualCost=r.GetDecimal(7);var actualUnit=actualQty>0?actualCost/actualQty:0;var price=actualQty*(actualUnit-plannedUnit);var qtyVariance=(actualQty-planned)*plannedUnit;lines.Add(new(r.GetGuid(0),r.GetString(1),r.GetString(2),planned,actualQty,actualQty-planned,plannedUnit,actualUnit,plannedCost,actualCost,price,qtyVariance,actualCost-plannedCost));actualMaterial+=actualCost;}}
+  decimal labor=0,overhead=0;await using(var q=new NpgsqlCommand("SELECT coalesce(sum(ct.amount) FILTER(WHERE x.cost_class='LABOR'),0),coalesce(sum(ct.amount) FILTER(WHERE x.cost_class='OVERHEAD'),0) FROM production_order_actual_costs x JOIN cost_transactions ct ON ct.tenant_id=x.tenant_id AND ct.company_id=x.company_id AND ct.id=x.cost_transaction_id WHERE x.tenant_id=@t AND x.company_id=@c AND x.production_order_id=@o",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);await r.ReadAsync(ct);labor=r.GetDecimal(0);overhead=r.GetDecimal(1);}
+  var total=actualMaterial+labor+overhead;var output=good+scrap;var yield=output>0?good/output:0;decimal? unit=good>0?total/good:null;decimal? variancePercent=plannedMaterial>0?(actualMaterial-plannedMaterial)/plannedMaterial*100:null;
+  return new(order,orderNo,runStatus,plannedMaterial,actualMaterial,actualMaterial-plannedMaterial,variancePercent,labor,overhead,total,plannedQty,good,scrap,yield,good-plannedQty,unit,wipId,wipStatus,wipStatus=="APPLIED",lines);
+ }
+ private static async Task<IResult> Get(Guid companyId,Guid orderId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PRODUCTION_WIP_READ",ct))return Results.Forbid();
+  var report=await Build(c,tx,t,companyId,orderId,ct);if(report is null)return Results.NotFound();await tx.CommitAsync(ct);return Results.Ok(report);
+ }
+ private static async Task<IResult> CreateSnapshot(Guid companyId,Guid orderId,ProductionCostVarianceSnapshotInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();if(input.IdempotencyKey==Guid.Empty)return Results.BadRequest(new{error="کلید یکتای ثبت گزارش الزامی است."});
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PRODUCTION_WIP_MANAGE",ct))return Results.Forbid();
+  var report=await Build(c,tx,t,companyId,orderId,ct);if(report is null)return Results.NotFound();if(report.WipBatchId is null||!report.WipApplied||report.GoodOutputQuantity<=0)return Results.Conflict(new{error="ثبت عکس نهایی انحراف فقط پس از تکمیل تولید و اعمال WIP مجاز است."});
+  var payload=JsonSerializer.Serialize(report);var fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
+  await using(var lk=new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@k,0))",c,tx)){lk.Parameters.AddWithValue("k",t.ToString("N")+companyId.ToString("N")+input.IdempotencyKey.ToString("N"));await lk.ExecuteNonQueryAsync(ct);}
+  await using(var q=new NpgsqlCommand("SELECT id,production_order_id,request_fingerprint FROM production_cost_variance_snapshots WHERE tenant_id=@t AND company_id=@c AND idempotency_key=@key",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("key",input.IdempotencyKey);await using var r=await q.ExecuteReaderAsync(ct);if(await r.ReadAsync(ct)){var id=r.GetGuid(0);var existingOrder=r.GetGuid(1);var oldFp=r.GetString(2);await r.CloseAsync();if(existingOrder!=orderId||oldFp!=fingerprint)return Results.Conflict(new{error="کلید یکتا قبلاً برای گزارش دیگری استفاده شده است."});await tx.CommitAsync(ct);return Results.Ok(new{id,idempotentReplay=true});}}
+  await using(var q=new NpgsqlCommand("SELECT id FROM production_cost_variance_snapshots WHERE tenant_id=@t AND company_id=@c AND wip_batch_id=@w",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("w",report.WipBatchId.Value);var existing=await q.ExecuteScalarAsync(ct);if(existing is Guid prior)return Results.Conflict(new{error="برای این بسته WIP قبلاً گزارش نهایی انحراف ثبت شده است.",snapshotId=prior});}
+  var idNew=Guid.NewGuid();await using(var q=new NpgsqlCommand("INSERT INTO production_cost_variance_snapshots(id,tenant_id,company_id,production_order_id,execution_run_id,wip_batch_id,planned_material_cost,actual_material_cost,material_cost_variance,labor_cost,overhead_cost,total_actual_manufacturing_cost,planned_output_quantity,good_output_quantity,scrap_quantity,yield_rate,output_quantity_variance,actual_unit_cost,snapshot_payload,idempotency_key,request_fingerprint,created_by) SELECT @id,@t,@c,@o,r.id,@w,@planned,@actual,@variance,@labor,@overhead,@total,@plannedOutput,@good,@scrap,@yield,@outputVariance,@unit,@payload::jsonb,@key,@fp,@a FROM production_execution_runs r WHERE r.tenant_id=@t AND r.company_id=@c AND r.production_order_id=@o",c,tx))
+  {q.Parameters.AddWithValue("id",idNew);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("o",orderId);q.Parameters.AddWithValue("w",report.WipBatchId.Value);q.Parameters.AddWithValue("planned",report.PlannedMaterialCost);q.Parameters.AddWithValue("actual",report.ActualMaterialCost);q.Parameters.AddWithValue("variance",report.MaterialCostVariance);q.Parameters.AddWithValue("labor",report.LaborCost);q.Parameters.AddWithValue("overhead",report.OverheadCost);q.Parameters.AddWithValue("total",report.TotalActualManufacturingCost);q.Parameters.AddWithValue("plannedOutput",report.PlannedOutputQuantity);q.Parameters.AddWithValue("good",report.GoodOutputQuantity);q.Parameters.AddWithValue("scrap",report.ScrapQuantity);q.Parameters.AddWithValue("yield",report.YieldRate);q.Parameters.AddWithValue("outputVariance",report.OutputQuantityVariance);q.Parameters.AddWithValue("unit",report.ActualUnitCost??0);q.Parameters.AddWithValue("payload",payload);q.Parameters.AddWithValue("key",input.IdempotencyKey);q.Parameters.AddWithValue("fp",fingerprint);q.Parameters.AddWithValue("a",a);await q.ExecuteNonQueryAsync(ct);}
+  await Audit(c,tx,t,companyId,a,idNew,new{orderId,wipBatchId=report.WipBatchId,materialVariance=report.MaterialCostVariance,totalActualCost=report.TotalActualManufacturingCost},ct);await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/production/orders/{orderId}/cost-analysis/snapshots/{idNew}",new{id=idNew,report,idempotentReplay=false});
+ }
+}
+public sealed record ProductionCostVarianceSnapshotInput(Guid IdempotencyKey);
