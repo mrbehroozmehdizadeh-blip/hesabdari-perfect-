@@ -116,9 +116,9 @@ public static class PayrollPaymentAccountEndpoints
   await using(var q=new NpgsqlCommand("SELECT batch_number,currency_code,batch_status FROM payroll_payment_batches WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx))
   {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",batchId);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();batchNumber=r.GetString(0);batchCurrency=r.GetString(1);batchStatus=r.GetString(2);}
   if(batchStatus is not("APPROVED" or "PARTIALLY_SETTLED"))return Results.Conflict(new{error="فقط دسته پرداخت تأییدشده و دارای ردیف تسویه‌نشده قابل خروجی است."});
-  var rows=new List<(string Number,string Name,string Bank,string Country,string Currency,byte[] Cipher,byte[] Nonce,byte[] Tag,string Version,string Amount)>();
+  var rows=new List<(string Number,string Name,Guid EmployeeId,Guid AccountId,string Bank,string Country,string Currency,byte[] Cipher,byte[] Nonce,byte[] Tag,string Version,string Amount)>();
   await using(var q=new NpgsqlCommand("""
-   SELECT l.employee_number,l.employee_name,p.bank_name,p.country_code,p.currency_code,p.account_identifier_ciphertext,
+   SELECT l.employee_number,l.employee_name,l.employee_id,p.id,p.bank_name,p.country_code,p.currency_code,p.account_identifier_ciphertext,
           p.encryption_nonce,p.encryption_tag,p.key_version,l.payment_amount::text
      FROM payroll_payment_batch_lines l
      LEFT JOIN LATERAL(
@@ -133,9 +133,9 @@ public static class PayrollPaymentAccountEndpoints
    q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("batch",batchId);await using var r=await q.ExecuteReaderAsync(ct);
    while(await r.ReadAsync(ct))
    {
-    if(r.IsDBNull(5))return Results.Conflict(new{error=$"برای پرسنل {r.GetString(0)} حساب پرداخت فعال ثبت نشده است."});
-    if(r.GetString(4)!=batchCurrency)return Results.Conflict(new{error=$"ارز حساب پرداخت پرسنل {r.GetString(0)} با ارز دسته پرداخت یکسان نیست."});
-    rows.Add((r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetFieldValue<byte[]>(5),r.GetFieldValue<byte[]>(6),r.GetFieldValue<byte[]>(7),r.GetString(8),r.GetString(9)));
+    if(r.IsDBNull(7)||r.IsDBNull(3))return Results.Conflict(new{error=$"برای پرسنل {r.GetString(0)} حساب پرداخت فعال ثبت نشده است."});
+    if(r.GetString(6)!=batchCurrency)return Results.Conflict(new{error=$"ارز حساب پرداخت پرسنل {r.GetString(0)} با ارز دسته پرداخت یکسان نیست."});
+    rows.Add((r.GetString(0),r.GetString(1),r.GetGuid(2),r.GetGuid(3),r.GetString(4),r.GetString(5),r.GetString(6),r.GetFieldValue<byte[]>(7),r.GetFieldValue<byte[]>(8),r.GetFieldValue<byte[]>(9),r.GetString(10),r.GetString(11)));
    }
   }
   if(rows.Count==0)return Results.Conflict(new{error="هیچ ردیف تسویه‌نشده‌ای برای خروجی وجود ندارد."});
@@ -143,14 +143,9 @@ public static class PayrollPaymentAccountEndpoints
   foreach(var x in rows)
   {
    if(!TryKey(x.Version,out var key))return Results.Problem(statusCode:503,title=$"کلید رمزنگاری نسخه {x.Version} در حلقه کلیدهای سرور موجود نیست.");
-   var plain=new byte[32]; // replaced below with ciphertext-sized plaintext
-   plain=new byte[x.Cipher.Length];
-   try{using var aes=new AesGcm(key,16);aes.Decrypt(x.Nonce,x.Cipher,x.Tag,plain,Aad(t,companyId,Guid.Empty,Guid.Empty,x.Version));}
-   catch(CryptographicException)
-   {
-    // Decryption requires the employee and account identifiers in the authenticated data.
-    return Results.Problem(statusCode:500,title="بازیابی امن شناسه حساب بانکی ناموفق بود؛ خروجی تولید نشد.");
-   }
+   var plain=new byte[x.Cipher.Length];
+   try{using var aes=new AesGcm(key,16);aes.Decrypt(x.Nonce,x.Cipher,x.Tag,plain,Aad(t,companyId,x.EmployeeId,x.AccountId,x.Version));}
+   catch(CryptographicException){return Results.Problem(statusCode:500,title="بازیابی امن شناسه حساب بانکی ناموفق بود؛ خروجی تولید نشد.");}
    var account=Encoding.UTF8.GetString(plain);
    sb.AppendLine(string.Join(",",new[]{x.Number,x.Name,x.Bank,x.Country,account,x.Amount,x.Currency,batchNumber}.Select(Csv)));
   }
