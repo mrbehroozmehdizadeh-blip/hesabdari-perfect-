@@ -15,6 +15,7 @@ public static class PayrollAccountingEndpoints
  {
   var g=app.MapGroup("/api/companies/{companyId:guid}/payroll").RequireAuthorization();
   g.MapGet("/account-mappings",ListMappings);
+  g.MapGet("/account-candidates",ListAccountCandidates);
   g.MapPut("/account-mappings/{role}",SetMapping);
   g.MapPost("/runs/{runId:guid}/journal-draft",CreateJournalDraft);
   g.MapGet("/runs/{runId:guid}/journal-draft",GetJournalDraft);
@@ -39,6 +40,19 @@ public static class PayrollAccountingEndpoints
  }
  private static async Task<bool> Permission(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid co,Guid a,string p,CancellationToken ct)
   => await AuthorizationQueries.HasPermission(c,tx,t,co,a,p,ct);
+ private static async Task<IResult> ListAccountCandidates(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
+  if(!await Permission(c,tx,t,companyId,a,"ACCOUNTS_READ",ct))return Results.Forbid();
+  var rows=new List<object>();
+  await using(var q=new NpgsqlCommand("SELECT id,account_code,account_name,account_class,normal_balance FROM accounts WHERE tenant_id=@t AND company_id=@c AND is_active AND is_postable AND detail_mode='NONE' AND ((account_class='EXPENSE' AND normal_balance='DEBIT') OR (account_class='LIABILITY' AND normal_balance='CREDIT')) ORDER BY account_code",c,tx))
+  {
+   q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);await using var r=await q.ExecuteReaderAsync(ct);
+   while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),accountClass=r.GetString(3),normalBalance=r.GetString(4)});
+  }
+  await tx.CommitAsync(ct);return Results.Ok(rows);
+ }
  private static async Task<IResult> ListMappings(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
