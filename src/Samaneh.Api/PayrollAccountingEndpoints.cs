@@ -110,7 +110,7 @@ public static class PayrollAccountingEndpoints
   await using(var q=new NpgsqlCommand("SELECT id,entry_number,entry_status FROM journal_entries WHERE tenant_id=@t AND company_id=@c AND source_payroll_run_id=@run",c,tx))
   {
    q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("run",runId);
-   await using var r=await q.ExecuteReaderAsync(ct);if(await r.ReadAsync(ct)){var id=r.GetGuid(0);var number=r.GetString(1);var existingStatus=r.GetString(2);await r.CloseAsync();await tx.CommitAsync(ct);return Results.Ok(new{id,number,status=existingStatus,idempotentReplay=true});}
+   await using var r=await q.ExecuteReaderAsync(ct);if(await r.ReadAsync(ct)){var id=r.GetGuid(0);var existingNumber=r.GetString(1);var existingStatus=r.GetString(2);await r.CloseAsync();await tx.CommitAsync(ct);return Results.Ok(new{id,number=existingNumber,status=existingStatus,idempotentReplay=true});}
   }
   var mapping=new Dictionary<string,Guid>();
   await using(var q=new NpgsqlCommand("SELECT mapping_role,account_id FROM payroll_account_mappings WHERE tenant_id=@t AND company_id=@c",c,tx))
