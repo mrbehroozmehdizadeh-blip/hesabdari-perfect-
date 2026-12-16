@@ -21,7 +21,7 @@ CREATE TABLE employee_payment_accounts(
  country_code char(2) NOT NULL,
  currency_code char(3) NOT NULL,
  bank_name varchar(160) NOT NULL,
- masked_identifier varchar(40) NOT NULL,
+ masked_identifier varchar(80) NOT NULL,
  account_identifier_ciphertext bytea NOT NULL,
  encryption_nonce bytea NOT NULL,
  encryption_tag bytea NOT NULL,
