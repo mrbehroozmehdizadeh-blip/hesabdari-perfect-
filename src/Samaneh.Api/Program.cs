@@ -598,6 +598,7 @@ if (authenticationConfigured)
     PayrollPaymentEndpoints.Map(app);
     PayrollPaymentAccountEndpoints.Map(app);
     MembershipEndpoints.Map(app);
+    MembershipDirectoryEndpoints.Map(app);
 }
 if (allowedOrigins.Length > 0) app.UseCors();
 if (authenticationConfigured) { app.UseAuthentication(); app.UseAuthorization(); }
