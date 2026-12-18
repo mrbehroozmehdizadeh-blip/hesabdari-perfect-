@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useAuth } from "./auth/AuthContext";
+import { useState, useEffect } from "react";
 type Account={id:string;code:string;name:string;accountClass:string;isActive:boolean;isPostable:boolean};
 type Period={id:string;code:string;startsOn:string;endsOn:string;status:string};
 type Center={id:string;code:string;name:string;isActive:boolean};
@@ -7,7 +8,9 @@ type Budget={id:string;code:string;name:string;fiscalYear:number;version:string;
 type Line={id:string;budgetId:string;periodCode:string;accountId:string;accountCode:string;accountName:string;accountClass:string;costCenterId:string|null;costCenterCode:string|null;costElementCode:string|null;costElementName:string|null;budgetAmount:string;actual:string;variance:string;variancePercent:number};
 const fmt=(v:string|number)=>{const [a,b=""]=String(v).split(".");const tail=(b??"").replace(/0+$/,"");return a.replace(/\B(?=(\d{3})+(?!\d))/g,"٬")+(tail?"٫"+tail:"");};
 export default function BudgetWorkspace(){
- const [company,setCompany]=useState("");const [token,setToken]=useState("");const [data,setData]=useState<any>(null);const [accounts,setAccounts]=useState<Account[]>([]);const [periods,setPeriods]=useState<Period[]>([]);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
+ const [company,setCompany]=useState("");const { accessToken } = useAuth();
+  const [token, setToken] = useState(accessToken);
+  useEffect(() => setToken(accessToken), [accessToken]);const [data,setData]=useState<any>(null);const [accounts,setAccounts]=useState<Account[]>([]);const [periods,setPeriods]=useState<Period[]>([]);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
  const [budget,setBudget]=useState({code:"BUD-01",name:"بودجه عملیاتی",fiscalYear:"1405",version:"BASE",startDate:"2026-03-21",endDate:"2027-03-20",description:""});
  const [line,setLine]=useState({budgetId:"",fiscalPeriodId:"",accountId:"",costCenterId:"",costElementId:"",budgetAmount:"",description:""});
  const [center,setCenter]=useState({code:"CC-01",name:"تولید",parentCenterId:""});
@@ -26,7 +29,7 @@ export default function BudgetWorkspace(){
  const selected=budgets.find(b=>b.id===line.budgetId);
  return <section className="panel account-panel">
  <div className="panel-head"><div><h3>بودجه‌ریزی و کنترل انحراف</h3><p>نسخه‌بندی بودجه، تأیید مستقل و مقایسه با گردش‌های قطعی دفترکل</p></div><span className="tag">متصل به دفترکل</span></div>
- <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="Company GUID"/></label><label>توکن دسترسی<input type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="Bearer token"/></label><button disabled={busy||!company||!token} onClick={load}>دریافت اطلاعات</button></div>
+ <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="Company GUID"/></label><label>توکن دسترسی<input type="password" value={token} onChange={e= readOnly>setToken(e.target.value)} placeholder="Bearer token"/></label><button disabled={busy||!company||!token} onClick={load}>دریافت اطلاعات</button></div>
  {error&&<p role="alert" className="error">{error}</p>}{notice&&<p className="success">{notice}</p>}
  {data&&<>
  <div className="metrics"><article className="metric"><span>نسخه‌های بودجه</span><strong>{budgets.length}</strong></article><article className="metric"><span>ردیف‌های بودجه</span><strong>{lines.length}</strong></article><article className="metric"><span>مراکز هزینه</span><strong>{centers.length}</strong></article><article className="metric"><span>عناصر هزینه</span><strong>{elements.length}</strong></article></div>
