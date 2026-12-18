@@ -104,3 +104,13 @@ Register the exact redirect and post-logout redirect URIs with the identity prov
 The SPA stores the OIDC user/access token in an in-memory store only. The temporary OIDC transaction state/verifier uses sessionStorage solely to survive the authorization redirect. No refresh token or offline_access scope is requested; an expired access token requires interactive sign-in again. Sign-out attempts the provider's end-session endpoint and clears the local user session.
 
 For the local Development Compose stack only, `VITE_ALLOW_MANUAL_TOKEN=true` enables a single app-wide manual development-token field. Set it to `false` for any shared or production build. Production API startup already rejects local HS256 and requires HTTPS OIDC. A frontend build must be rebuilt whenever these VITE settings change because they are embedded at build time.
+
+
+### Compose environment profiles
+
+The Compose API can use one authentication profile at a time:
+
+- Local development: set a private `AUTHENTICATION_SIGNING_KEY` of at least 32 bytes, leave `OIDC_AUTHORITY` empty, and keep `ASPNETCORE_ENVIRONMENT=Development`. The app-wide manual-token field is enabled only for this development build.
+- OIDC deployment: set `ASPNETCORE_ENVIRONMENT=Production`, `OIDC_AUTHORITY` to the trusted HTTPS issuer, `OIDC_API_AUDIENCE` to the exact access-token audience, `VITE_OIDC_CLIENT_ID`, and `WEB_ORIGIN`; leave `AUTHENTICATION_SIGNING_KEY` empty. Rebuild the web image with `VITE_ALLOW_MANUAL_TOKEN=false`. The redirect URI must exactly match the registered SPA redirect URI.
+
+Never set both `OIDC_AUTHORITY` and `AUTHENTICATION_SIGNING_KEY`; the API rejects simultaneous profiles. Do not commit the development signing key or any production secrets to source control. Compose does not provision an identity-provider tenant or client.
