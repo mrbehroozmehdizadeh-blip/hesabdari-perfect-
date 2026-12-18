@@ -54,7 +54,7 @@ BEGIN
      OLD.source_payroll_run_id)
  THEN RAISE EXCEPTION 'Journal source-document provenance is immutable'; END IF;
  RETURN NEW;
-END $;
+END $$;
 
 DROP TRIGGER IF EXISTS trg_journal_source_origin_immutable ON journal_entries;
 CREATE TRIGGER trg_journal_source_origin_immutable
