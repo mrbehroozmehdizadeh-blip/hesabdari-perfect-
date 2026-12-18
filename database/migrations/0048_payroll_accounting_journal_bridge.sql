@@ -56,4 +56,9 @@ BEGIN
  RETURN NEW;
 END $$;
 
+DROP TRIGGER IF EXISTS trg_journal_source_origin_immutable ON journal_entries;
+CREATE TRIGGER trg_journal_source_origin_immutable
+ BEFORE UPDATE ON journal_entries
+ FOR EACH ROW EXECUTE FUNCTION guard_journal_source_origin_immutable();
+
 COMMIT;
