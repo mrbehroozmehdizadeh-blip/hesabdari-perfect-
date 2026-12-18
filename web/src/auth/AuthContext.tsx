@@ -51,14 +51,15 @@ function createManager(): UserManager | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [manager] = useState<UserManager | null>(() => {
-    try { return createManager(); }
-    catch { return null; }
+  const [managerResult] = useState(() => {
+    try { return { manager: createManager(), error: "" }; }
+    catch (e) { return { manager: null, error: e instanceof Error ? e.message : "پیکربندی OIDC نامعتبر است." }; }
   });
-  const [status, setStatus] = useState<AuthStatus>(manager ? "loading" : "unconfigured");
+  const manager = managerResult.manager;
+  const [status, setStatus] = useState<AuthStatus>(manager ? "loading" : managerResult.error ? "error" : "unconfigured");
   const [user, setUser] = useState<User | null>(null);
   const [manualToken, setManualTokenState] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(managerResult.error);
 
   useEffect(() => {
     if (!manager) return;
