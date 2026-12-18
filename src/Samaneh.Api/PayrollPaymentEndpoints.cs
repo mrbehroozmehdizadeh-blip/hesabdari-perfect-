@@ -42,26 +42,58 @@ public static class PayrollPaymentEndpoints
  }
  private static async Task<IResult> Create(Guid companyId,Guid runId,CreatePayrollPaymentBatch input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();if(input.BankAccountId==Guid.Empty)return Results.BadRequest(new{error="حساب بانکی مقصد باید انتخاب شود."});
-  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await Perm(c,tx,t,companyId,a,"PAYROLL_PAYMENT_MANAGE",ct))return Results.Forbid();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await Perm(c,tx,t,companyId,a,"PAYROLL_PAYMENT_MANAGE",ct)||!await Perm(c,tx,t,companyId,a,"PAYROLL_BANK_ACCOUNT_READ",ct))return Results.Forbid();
   string status,currency,runNumber;decimal net;
   await using(var q=new NpgsqlCommand("SELECT run_status,currency_code,run_number,net_pay FROM payroll_runs WHERE tenant_id=@t AND company_id=@c AND id=@run FOR UPDATE",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("run",runId);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();status=r.GetString(0);currency=r.GetString(1);runNumber=r.GetString(2);net=r.GetDecimal(3);}
   if(status!="APPROVED")return Results.Conflict(new{error="فقط اجرای حقوق تأییدشده قابل ایجاد دسته پرداخت است."});
   await using(var q=new NpgsqlCommand("SELECT 1 FROM bank_accounts WHERE tenant_id=@t AND company_id=@c AND id=@id AND is_active AND currency_code=@currency FOR KEY SHARE",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",input.BankAccountId);q.Parameters.AddWithValue("currency",currency);if(await q.ExecuteScalarAsync(ct)is null)return Results.BadRequest(new{error="حساب بانکی باید فعال و دارای ارز یکسان با اجرای حقوق باشد."});}
   await using(var q=new NpgsqlCommand("SELECT id,batch_number,batch_status FROM payroll_payment_batches WHERE tenant_id=@t AND company_id=@c AND payroll_run_id=@run",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("run",runId);await using var r=await q.ExecuteReaderAsync(ct);if(await r.ReadAsync(ct)){var id=r.GetGuid(0);var number=r.GetString(1);var existing=r.GetString(2);await r.CloseAsync();await tx.CommitAsync(ct);return Results.Ok(new{id,number,status=existing,idempotentReplay=true});}}
-  var rows=new List<(Guid Result,Guid Employee,string Number,string Name,decimal Amount,string Currency)>();await using(var q=new NpgsqlCommand("SELECT id,employee_id,employee_number,employee_name,net_pay,currency_code FROM payroll_run_employee_results WHERE tenant_id=@t AND company_id=@c AND payroll_run_id=@run AND net_pay>0 ORDER BY employee_number",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("run",runId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add((r.GetGuid(0),r.GetGuid(1),r.GetString(2),r.GetString(3),r.GetDecimal(4),r.GetString(5)));}
+  var rows=new List<(Guid Result,Guid Employee,string Number,string Name,decimal Amount,string Currency,Guid PaymentAccount)>();
+  await using(var q=new NpgsqlCommand("""
+   SELECT r.id,r.employee_id,r.employee_number,r.employee_name,r.net_pay,r.currency_code,p.id,p.currency_code
+     FROM payroll_run_employee_results r
+     LEFT JOIN LATERAL(
+       SELECT x.id,x.currency_code FROM employee_payment_accounts x
+        WHERE x.tenant_id=r.tenant_id AND x.company_id=r.company_id AND x.employee_id=r.employee_id
+          AND x.is_primary AND x.is_active ORDER BY x.created_at DESC LIMIT 1
+     ) p ON true
+    WHERE r.tenant_id=@t AND r.company_id=@c AND r.payroll_run_id=@run AND r.net_pay>0
+    ORDER BY r.employee_number
+  """,c,tx))
+  {
+   q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("run",runId);
+   await using var r=await q.ExecuteReaderAsync(ct);
+   while(await r.ReadAsync(ct))
+   {
+    if(r.IsDBNull(6))return Results.Conflict(new{error=$"برای پرسنل {r.GetString(2)} حساب پرداخت اصلی و فعال ثبت نشده است."});
+    if(r.GetString(5)!=currency||r.GetString(7)!=currency)return Results.Conflict(new{error=$"ارز حساب پرداخت پرسنل {r.GetString(2)} با ارز اجرای حقوق یکسان نیست."});
+    rows.Add((r.GetGuid(0),r.GetGuid(1),r.GetString(2),r.GetString(3),r.GetDecimal(4),r.GetString(5),r.GetGuid(6)));
+   }
+  }
   if(rows.Count==0||rows.Any(x=>x.Currency!=currency)||rows.Sum(x=>x.Amount)!=net)return Results.Conflict(new{error="جمع خالص پرداختی ریز حقوق با سرآیند اجرا برابر نیست؛ دسته پرداخت ایجاد نشد."});
   var idNew=Guid.NewGuid();var numberNew="PAYOUT-"+runNumber;
   await using(var q=new NpgsqlCommand("INSERT INTO payroll_payment_batches(id,tenant_id,company_id,payroll_run_id,bank_account_id,batch_number,currency_code,total_amount,line_count,created_by) VALUES(@id,@t,@c,@run,@bank,@number,@currency,@amount,@count,@actor)",c,tx)){q.Parameters.AddWithValue("id",idNew);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("run",runId);q.Parameters.AddWithValue("bank",input.BankAccountId);q.Parameters.AddWithValue("number",numberNew);q.Parameters.AddWithValue("currency",currency);q.Parameters.AddWithValue("amount",net);q.Parameters.AddWithValue("count",rows.Count);q.Parameters.AddWithValue("actor",a);await q.ExecuteNonQueryAsync(ct);}
-  foreach(var x in rows){await using var q=new NpgsqlCommand("INSERT INTO payroll_payment_batch_lines(tenant_id,company_id,batch_id,payroll_result_id,employee_id,employee_number,employee_name,currency_code,payment_amount) VALUES(@t,@c,@batch,@result,@employee,@number,@name,@currency,@amount)",c,tx);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("batch",idNew);q.Parameters.AddWithValue("result",x.Result);q.Parameters.AddWithValue("employee",x.Employee);q.Parameters.AddWithValue("number",x.Number);q.Parameters.AddWithValue("name",x.Name);q.Parameters.AddWithValue("currency",x.Currency);q.Parameters.AddWithValue("amount",x.Amount);await q.ExecuteNonQueryAsync(ct);}
+  foreach(var x in rows){await using var q=new NpgsqlCommand("INSERT INTO payroll_payment_batch_lines(tenant_id,company_id,batch_id,payroll_result_id,employee_id,employee_number,employee_name,currency_code,payment_amount,employee_payment_account_id) VALUES(@t,@c,@batch,@result,@employee,@number,@name,@currency,@amount,@paymentAccount)",c,tx);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("batch",idNew);q.Parameters.AddWithValue("result",x.Result);q.Parameters.AddWithValue("employee",x.Employee);q.Parameters.AddWithValue("number",x.Number);q.Parameters.AddWithValue("name",x.Name);q.Parameters.AddWithValue("currency",x.Currency);q.Parameters.AddWithValue("amount",x.Amount);q.Parameters.AddWithValue("paymentAccount",x.PaymentAccount);await q.ExecuteNonQueryAsync(ct);}
   await Audit(c,tx,t,companyId,a,"PAYROLL_PAYMENT_BATCH_CREATED","PAYROLL_PAYMENT_BATCH",idNew,JsonSerializer.Serialize(new { payrollRunId=runId, runNumber, bankAccountId=input.BankAccountId, amount=net.ToString(System.Globalization.CultureInfo.InvariantCulture), lineCount=rows.Count }),ct);
   await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/payroll/payment-batches/{idNew}",new{id=idNew,number=numberNew,status="DRAFT",currency,amount=net,lineCount=rows.Count,idempotentReplay=false});
  }
  private static async Task<IResult> Approve(Guid companyId,Guid batchId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
-  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await Perm(c,tx,t,companyId,a,"PAYROLL_PAYMENT_MANAGE",ct))return Results.Forbid();
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await Perm(c,tx,t,companyId,a,"PAYROLL_PAYMENT_MANAGE",ct)||!await Perm(c,tx,t,companyId,a,"PAYROLL_BANK_ACCOUNT_READ",ct))return Results.Forbid();
   Guid maker;string status,number;int count;decimal total;
   await using(var q=new NpgsqlCommand("SELECT created_by,batch_status,batch_number,line_count,total_amount FROM payroll_payment_batches WHERE tenant_id=@t AND company_id=@c AND id=@id FOR UPDATE",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",batchId);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();maker=r.GetGuid(0);status=r.GetString(1);number=r.GetString(2);count=r.GetInt32(3);total=r.GetDecimal(4);}
   if(maker==a)return Results.Conflict(new{error="تأییدکننده دسته پرداخت نمی‌تواند ایجادکننده آن باشد."});if(status!="DRAFT")return Results.Conflict(new{error="فقط دسته پرداخت پیش‌نویس قابل تأیید است."});
   await using(var q=new NpgsqlCommand("SELECT count(*),coalesce(sum(payment_amount),0) FROM payroll_payment_batch_lines WHERE tenant_id=@t AND company_id=@c AND batch_id=@id",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",batchId);await using var r=await q.ExecuteReaderAsync(ct);await r.ReadAsync(ct);if(r.GetInt64(0)!=count||r.GetDecimal(1)!=total)return Results.Conflict(new{error="جمع ریز پرداخت با مبلغ دسته برابر نیست."});}
+  await using(var q=new NpgsqlCommand("""
+   SELECT count(*) FROM payroll_payment_batch_lines l
+   LEFT JOIN employee_payment_accounts p
+     ON p.tenant_id=l.tenant_id AND p.company_id=l.company_id AND p.id=l.employee_payment_account_id
+    WHERE l.tenant_id=@t AND l.company_id=@c AND l.batch_id=@id
+      AND (p.id IS NULL OR NOT p.is_active OR NOT p.is_primary OR p.currency_code<>l.currency_code)
+  """,c,tx))
+  {
+   q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",batchId);
+   if(Convert.ToInt32(await q.ExecuteScalarAsync(ct))>0)return Results.Conflict(new{error="حساب پرداخت یکی از کارکنان پس از ایجاد دسته تغییر کرده است؛ دسته را با حساب‌های بانکی تأییدشده دوباره ایجاد کنید."});
+  }
   await using(var q=new NpgsqlCommand("UPDATE payroll_payment_batches SET batch_status='APPROVED',approved_by=@actor,approved_at=now() WHERE tenant_id=@t AND company_id=@c AND id=@id AND batch_status='DRAFT'",c,tx)){q.Parameters.AddWithValue("actor",a);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",batchId);if(await q.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict(new{error="وضعیت دسته پرداخت هم‌زمان تغییر کرده است."});}
   await Audit(c,tx,t,companyId,a,"PAYROLL_PAYMENT_BATCH_APPROVED","PAYROLL_PAYMENT_BATCH",batchId,JsonSerializer.Serialize(new { batchNumber=number, maker, lineCount=count, amount=total.ToString(System.Globalization.CultureInfo.InvariantCulture) }),ct);await tx.CommitAsync(ct);return Results.Ok(new{id=batchId,number,status="APPROVED",approvedBy=a});
  }
