@@ -1,3 +1,4 @@
+import { useAuth } from "./auth/AuthContext";
 import {useEffect,useMemo,useState} from "react";
 type Partner={id:string;code:string;name:string;type:string;isActive:boolean};
 type Instrument={id:string;type:string;number:string;bankName:string;accountNumberMasked:string|null;issueDate:string;dueDate:string;amount:string;currencyCode:string;status:string;description:string;partnerId:string;partnerCode:string;partnerName:string};
@@ -6,7 +7,7 @@ const fmt=(v:string)=>{const [a,b=""]=v.split(".");const tail=b.replace(/0+$/,""
 const types=[["CUSTOMER","مشتری"],["SUPPLIER","تأمین‌کننده"],["BOTH","هر دو"]];
 const statusLabel=(s:string)=>({RECEIVED:"دریافت‌شده",ISSUED:"صادرشده",DEPOSITED:"واگذار به بانک",CLEARED:"وصول‌شده",PAID:"پرداخت‌شده",BOUNCED:"برگشتی",CANCELLED:"باطل‌شده"}[s]??s);
 export default function BusinessPartnerTreasuryWorkspace(){
- const [company,setCompany]=useState("");const [token,setToken]=useState("");const [partners,setPartners]=useState<Partner[]>([]);const [instruments,setInstruments]=useState<Instrument[]>([]);const [groups,setGroups]=useState<DueGroup[]>([]);
+ const [company,setCompany]=useState("");const { accessToken: token } = useAuth();const [partners,setPartners]=useState<Partner[]>([]);const [instruments,setInstruments]=useState<Instrument[]>([]);const [groups,setGroups]=useState<DueGroup[]>([]);
  const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
  const [pCode,setPCode]=useState("");const [pName,setPName]=useState("");const [pType,setPType]=useState("CUSTOMER");const [nationalId,setNationalId]=useState("");
  const [kind,setKind]=useState("RECEIVED");const [partnerId,setPartnerId]=useState("");const [number,setNumber]=useState("");const [bank,setBank]=useState("");const [issue,setIssue]=useState(new Date().toISOString().slice(0,10));const [due,setDue]=useState(new Date().toISOString().slice(0,10));const [amount,setAmount]=useState("");const [currency,setCurrency]=useState("IRR");
@@ -22,7 +23,7 @@ export default function BusinessPartnerTreasuryWorkspace(){
  const activePartners=partners.filter(p=>p.isActive&&(p.type=== (kind==="RECEIVED"?"CUSTOMER":"SUPPLIER")||p.type==="BOTH"));
  return <section className="panel account-panel partner-treasury">
  <div className="panel-head"><div><h3>طرف حساب‌ها، دفتر چک‌ها و سررسیدهای خزانه</h3><p>ثبت و پیگیری دریافتنی‌ها و پرداختنی‌های مبتنی بر چک</p></div><span className="tag">متصل به API</span></div>
- <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="UUID شرکت" dir="ltr"/></label><label>توکن کاربر<input type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="Bearer JWT" dir="ltr" autoComplete="off"/></label><button className="primary-button" disabled={busy||!company.trim()||!token.trim()} onClick={load}>{busy?"در حال دریافت…":"بارگذاری اطلاعات"}</button></div>
+ <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="UUID شرکت" dir="ltr"/></label><button className="primary-button" disabled={busy||!company.trim()||!token.trim()} onClick={load}>{busy?"در حال دریافت…":"بارگذاری اطلاعات"}</button></div>
  <p className="account-security-note">مبالغ با دقت اعشاری پایگاه داده نگهداری می‌شوند. تغییر وضعیت‌ها کنترل‌شده و ممیزی‌پذیر است. این ماژول چک را ثبت و پیگیری می‌کند؛ وجهی منتقل نمی‌کند و سند حسابداری را خودکار قطعی نمی‌کند.</p>
  {error&&<div className="account-alert error" role="alert">{error}</div>}{notice&&<div className="account-alert success" role="status">{notice}</div>}
  <div className="ledger-summary"><article><small>طرف حساب فعال</small><strong>{totals.partners}</strong></article><article><small>چک دریافتنی باز</small><strong>{totals.received}</strong></article><article><small>چک پرداختنی باز</small><strong>{totals.payable}</strong></article></div>
