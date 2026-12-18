@@ -100,7 +100,7 @@ async function verifyIdToken(idToken: string, metadata: OidcMetadata, nonce: str
   const iat = Number(claims.iat);
   const now = Math.floor(Date.now() / 1000);
   if (!valid || String(claims.iss ?? "").replace(/\/+$/, "") !== authority ||
-      !audiences.includes(clientId) ||
+      !audiences.includes(clientId) || typeof claims.sub !== "string" || !claims.sub ||
       (audiences.length > 1 && claims.azp !== clientId) ||
       claims.nonce !== nonce || !Number.isFinite(exp) || exp <= now ||
       !Number.isFinite(iat) || iat > now + 60) {
@@ -188,7 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         if (!response.ok) throw new Error("تبادل کد ورود با ارائه‌دهنده هویت ناموفق بود؛ تنظیم CORS و URI بازگشت را بررسی کنید.");
         const tokens = await response.json() as { access_token?: string; id_token?: string; token_type?: string; expires_in?: number };
-        if (tokens.token_type?.toLowerCase() !== "bearer" || !tokens.access_token || !tokens.id_token) {
+        if (tokens.token_type?.toLowerCase() !== "bearer" || !tokens.access_token || !tokens.id_token || !Number.isFinite(Number(tokens.expires_in)) || Number(tokens.expires_in) <= 0) {
           throw new Error("پاسخ ارائه‌دهنده هویت فاقد توکن‌های لازم OIDC است.");
         }
         await verifyIdToken(tokens.id_token, metadata, nonce);
