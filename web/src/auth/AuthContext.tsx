@@ -1,0 +1,153 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  InMemoryWebStorage,
+  UserManager,
+  WebStorageStateStore,
+} from "oidc-client-ts";
+import type { User } from "oidc-client-ts";
+
+type AuthStatus = "loading" | "authenticated" | "anonymous" | "unconfigured" | "error";
+type AuthContextValue = {
+  status: AuthStatus;
+  accessToken: string;
+  displayName: string;
+  authorityConfigured: boolean;
+  manualTokenAllowed: boolean;
+  error: string;
+  setManualToken: (token: string) => void;
+  signIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+function createManager(): UserManager | null {
+  const authority = import.meta.env.VITE_OIDC_AUTHORITY?.trim();
+  const clientId = import.meta.env.VITE_OIDC_CLIENT_ID?.trim();
+  if (!authority || !clientId) return null;
+  if (!authority.startsWith("https://")) {
+    throw new Error("نشانی ارائه‌دهنده هویت باید HTTPS باشد.");
+  }
+
+  const redirectUri = import.meta.env.VITE_OIDC_REDIRECT_URI?.trim()
+    || new URL(import.meta.env.BASE_URL, window.location.origin).toString();
+  const scope = import.meta.env.VITE_OIDC_SCOPE?.trim()
+    || "openid profile email samaneh-api";
+
+  return new UserManager({
+    authority,
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    post_logout_redirect_uri: redirectUri,
+    response_type: "code",
+    scope,
+    userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
+    stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
+    automaticSilentRenew: false,
+    monitorSession: false,
+    loadUserInfo: false,
+  });
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [manager] = useState<UserManager | null>(() => {
+    try { return createManager(); }
+    catch { return null; }
+  });
+  const [status, setStatus] = useState<AuthStatus>(manager ? "loading" : "unconfigured");
+  const [user, setUser] = useState<User | null>(null);
+  const [manualToken, setManualTokenState] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!manager) return;
+    let active = true;
+    const accept = (next: User | null) => {
+      if (!active) return;
+      const valid = next && !next.expired && Boolean(next.access_token);
+      setUser(valid ? next : null);
+      setStatus(valid ? "authenticated" : "anonymous");
+    };
+    const loaded = (next: User) => accept(next);
+    const unloaded = () => accept(null);
+    manager.events.addUserLoaded(loaded);
+    manager.events.addUserUnloaded(unloaded);
+    manager.events.addAccessTokenExpired(unloaded);
+
+    void (async () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.has("code") || params.has("error")) {
+          await manager.signinRedirectCallback();
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        accept(await manager.getUser());
+      } catch (e) {
+        if (!active) return;
+        setError(e instanceof Error ? e.message : "ورود سازمانی ناموفق بود.");
+        setStatus("error");
+      }
+    })();
+
+    return () => {
+      active = false;
+      manager.events.removeUserLoaded(loaded);
+      manager.events.removeUserUnloaded(unloaded);
+      manager.events.removeAccessTokenExpired(unloaded);
+    };
+  }, [manager]);
+
+  const setManualToken = useCallback((value: string) => {
+    setManualTokenState(value.trim());
+    if (value.trim()) {
+      setUser(null);
+      setStatus("authenticated");
+      setError("");
+    } else {
+      setStatus(manager ? "anonymous" : "unconfigured");
+    }
+  }, [manager]);
+
+  const signIn = useCallback(async () => {
+    if (!manager) throw new Error("ارائه‌دهنده OIDC در تنظیمات رابط کاربری پیکربندی نشده است.");
+    setError("");
+    await manager.signinRedirect();
+  }, [manager]);
+
+  const signOut = useCallback(async () => {
+    setManualTokenState("");
+    if (manager && user) {
+      try {
+        await manager.signoutRedirect();
+        return;
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "خروج از ارائه‌دهنده هویت ناموفق بود.");
+      }
+      await manager.removeUser();
+    }
+    setUser(null);
+    setStatus(manager ? "anonymous" : "unconfigured");
+  }, [manager, user]);
+
+  const manualTokenAllowed = import.meta.env.VITE_ALLOW_MANUAL_TOKEN === "true";
+  const value = useMemo<AuthContextValue>(() => ({
+    status: manualToken ? "authenticated" : status,
+    accessToken: user?.access_token ?? manualToken,
+    displayName: String(user?.profile?.name ?? user?.profile?.preferred_username ?? user?.profile?.sub ?? ""),
+    authorityConfigured: Boolean(manager),
+    manualTokenAllowed,
+    error,
+    setManualToken,
+    signIn,
+    signOut,
+  }), [error, manualToken, manualTokenAllowed, manager, setManualToken, signIn, signOut, status, user]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const value = useContext(AuthContext);
+  if (!value) throw new Error("useAuth باید داخل AuthProvider استفاده شود.");
+  return value;
+}
