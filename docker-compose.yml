@@ -63,6 +63,11 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_BASE_PATH: /
+        VITE_OIDC_AUTHORITY: ${VITE_OIDC_AUTHORITY:-}
+        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-}
+        VITE_OIDC_REDIRECT_URI: ${VITE_OIDC_REDIRECT_URI:-}
+        VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid profile email samaneh-api}
+        VITE_ALLOW_MANUAL_TOKEN: ${VITE_ALLOW_MANUAL_TOKEN:-true}
     restart: unless-stopped
     depends_on:
       - api
