@@ -65,7 +65,7 @@ GitHub repository settings may require enabling **Settings → Pages → Build a
 Copy-Item .env.example .env
 ```
 
-فایل خصوصی `.env` را باز کنید و برای `POSTGRES_PASSWORD` و `AUTHENTICATION_SIGNING_KEY` مقادیر تصادفی و قوی قرار دهید. فایل واقعی `.env` نباید commit شود.
+فایل خصوصی `.env` را باز کنید و برای `POSTGRES_PASSWORD` و `AUTHENTICATION_SIGNING_KEY` مقادیر تصادفی و قوی قرار دهید. در نمونه محلی، `ASPNETCORE_ENVIRONMENT=Development` و `VITE_ALLOW_MANUAL_TOKEN=true` تنظیم شده‌اند؛ این دو مقدار فقط برای توسعه محلی هستند. در هر استقرار اشتراکی یا تولیدی، `VITE_ALLOW_MANUAL_TOKEN=false` باشد و ورود فقط از OIDC انجام شود. فایل واقعی `.env` نباید commit شود.
 
 سپس اجرا کنید:
 
@@ -79,7 +79,7 @@ docker compose up --build
 .\scripts\dev\Initialize-LocalCompany.ps1 -CompanyName "شرکت نمونه" -Currency IRR -CompanyCode MAIN
 ```
 
-اسکریپت شناسه شرکت و یک JWT هشت‌ساعته چاپ می‌کند. در رابط محلی، به «کدینگ حساب‌ها» بروید و شناسه شرکت و توکن را وارد کنید. توکن فقط در حافظه صفحه نگهداری می‌شود. این ابزار برای محیط محلی است و نباید در production اجرا شود.
+اسکریپت شناسه شرکت و یک JWT هشت‌ساعته چاپ می‌کند. در رابط محلی، توکن توسعه را فقط در فیلد یکپارچه بالای صفحه وارد کنید؛ ماژول‌ها توکن جداگانه نمی‌گیرند و از همان نشست مشترک استفاده می‌کنند. توکن فقط در حافظه برنامه نگهداری می‌شود. این ابزار برای محیط محلی است و نباید در production اجرا شود.
 
 نشانی‌های محلی:
 - رابط وب نمایشی: http://localhost:8081
