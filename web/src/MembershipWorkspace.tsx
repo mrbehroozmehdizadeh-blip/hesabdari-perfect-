@@ -1,3 +1,4 @@
+import { useAuth } from "./auth/AuthContext";
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -16,7 +17,7 @@ const shortId = (id: string) => id ? `${id.slice(0, 8)}…${id.slice(-4)}` : "�
 
 export default function MembershipWorkspace() {
   const [companyId, setCompanyId] = useState("");
-  const [token, setToken] = useState("");
+  const { accessToken: token } = useAuth();
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [requests, setRequests] = useState<ChangeRequest[]>([]);
@@ -120,9 +121,6 @@ export default function MembershipWorkspace() {
     <div className="account-connection">
       <label>شناسه شرکت (Company ID)
         <input value={companyId} onChange={e => setCompanyId(e.target.value)} placeholder="شناسه GUID شرکت" dir="ltr" />
-      </label>
-      <label>توکن دسترسی (Bearer Token)
-        <input type="password" value={token} onChange={e => setToken(e.target.value)} placeholder="توکن معتبر کاربر" dir="ltr" autoComplete="off" />
       </label>
       <button className="primary-action" type="button" disabled={!configured || loading} onClick={() => void load()}>
         {loading ? "در حال دریافت…" : "دریافت اطلاعات"}
