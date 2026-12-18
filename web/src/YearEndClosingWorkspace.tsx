@@ -126,10 +126,10 @@ export default function YearEndClosingWorkspace() {
     <div className="panel-head"><div><h3>بستن سال مالی و انتقال مانده</h3><p>گردش واقعی سند بستن، قفل دوره، افتتاحیه و تطبیق مانده‌ها از طریق API</p></div><span className="tag">متصل به API</span></div>
     <div className="account-connection">
       <label>شناسه شرکت<input value={companyId} onChange={e=>setCompanyId(e.target.value)} placeholder="UUID شرکت" dir="ltr"/></label>
-      <label>توکن دسترسی<input type="password" value={token} onChange={e= readOnly>setToken(e.target.value)} placeholder="Bearer JWT · در صورت نیاز کاربر را عوض کنید" dir="ltr" autoComplete="off"/></label>
+      <label>وضعیت ورود سازمانی<input type="password" value={token ? "فعال" : ""} onChange={e= readOnly>setToken(e.target.value)} placeholder="از دکمه ورود سازمانی استفاده کنید" dir="ltr" autoComplete="off"/></label>
       <button className="primary-button" disabled={!configured||busy} onClick={()=>run(loadData)}>دریافت دوره‌ها و حساب‌ها</button>
     </div>
-    <div className="account-security-note">توکن فقط در حافظه همین صفحه نگهداری می‌شود. برای رعایت Maker-Checker ممکن است لازم باشد پیش از تأیید یا ثبت قطعی، توکن کاربر مجاز دیگری را وارد کنید. کنترل‌های دسترسی API در همه مراحل برقرار است.</div>
+    <div className="account-security-note">توکن فقط در حافظه همین صفحه نگهداری می‌شود. برای رعایت Maker-Checker ممکن است لازم باشد پیش از تأیید یا ثبت قطعی، وضعیت ورود سازمانی مجاز دیگری را وارد کنید. کنترل‌های دسترسی API در همه مراحل برقرار است.</div>
     {error&&<div className="account-alert error" role="alert">{error}</div>}
     {notice&&<div className="account-alert success" role="status">{notice}</div>}
     <div className="year-end-grid">
