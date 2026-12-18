@@ -114,3 +114,10 @@ The Compose API defaults to `ASPNETCORE_ENVIRONMENT=Production` and fails closed
 - OIDC deployment: set `ASPNETCORE_ENVIRONMENT=Production`, `OIDC_AUTHORITY` to the trusted HTTPS issuer (the same value is passed to the SPA), `OIDC_API_AUDIENCE` to the exact access-token audience, `VITE_OIDC_CLIENT_ID`, optional `VITE_OIDC_REDIRECT_URI`, and `WEB_ORIGIN`; leave `AUTHENTICATION_SIGNING_KEY` empty. Rebuild the web image with `VITE_ALLOW_MANUAL_TOKEN=false`. The redirect URI must exactly match the registered SPA redirect URI.
 
 Never set both `OIDC_AUTHORITY` and `AUTHENTICATION_SIGNING_KEY`; the API rejects simultaneous profiles. Do not commit the development signing key or any production secrets to source control. Compose does not provision an identity-provider tenant or client.
+
+
+## Front-end workspace access gate (batch 16)
+
+The React shell keeps the public, sample-only overview available but does not mount any operational workspace unless the shared authentication context reports an authenticated session. The gate covers every module route selected from the navigation, including modules whose APIs independently enforce authorization. It is a user-interface safeguard only; server-side JWT validation, tenant membership and permission checks remain authoritative.
+
+The development-only manual-token setter now independently checks the build-time `VITE_ALLOW_MANUAL_TOKEN` flag. Hiding the input is not the sole control: a direct call to the context setter is ignored when the flag is false. Production builds must keep this flag false and use OIDC.
