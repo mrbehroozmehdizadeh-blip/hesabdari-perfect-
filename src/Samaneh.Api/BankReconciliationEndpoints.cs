@@ -137,6 +137,35 @@ public static class BankReconciliationEndpoints
             return Results.Created($"/api/companies/{companyId}/bank/statements/{id}/reconciliation",new { id, reference, rowCount=input.Rows.Count, status="IMPORTED_NOT_RECONCILED" });
         });
 
+        group.MapGet("/statements", async Task<IResult> (Guid companyId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
+        {
+            if (!Identity(user,out var tenant,out var actor) || ds is null) return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);
+            await using var tx=await c.BeginTransactionAsync(ct);
+            await SetTenant(c,tx,tenant,ct);
+            if (!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"BANK_READ",ct)) return Results.Forbid();
+            var rows=new List<object>();
+            await using(var q=new NpgsqlCommand("""
+                SELECT s.id,s.bank_account_id,b.bank_name,b.account_title,s.statement_reference,s.statement_date,
+                       b.currency_code,s.opening_balance::text,s.closing_balance::text,count(l.id)::int
+                  FROM bank_statements s
+                  JOIN bank_accounts b ON b.tenant_id=s.tenant_id AND b.company_id=s.company_id AND b.id=s.bank_account_id
+                  LEFT JOIN bank_statement_lines l ON l.tenant_id=s.tenant_id AND l.company_id=s.company_id AND l.statement_id=s.id
+                 WHERE s.tenant_id=@t AND s.company_id=@c
+                 GROUP BY s.id,b.bank_name,b.account_title,b.currency_code
+                 ORDER BY s.statement_date DESC,s.imported_at DESC
+                """,c,tx))
+            {
+                q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);
+                await using var r=await q.ExecuteReaderAsync(ct);
+                while(await r.ReadAsync(ct)) rows.Add(new {id=r.GetGuid(0),bankAccountId=r.GetGuid(1),bankName=r.GetString(2),
+                    accountTitle=r.GetString(3),reference=r.GetString(4),statementDate=r.GetFieldValue<DateOnly>(5),
+                    currency=r.GetString(6),openingBalance=r.GetString(7),closingBalance=r.GetString(8),lineCount=r.GetInt32(9)});
+            }
+            await tx.CommitAsync(ct);
+            return Results.Ok(rows);
+        });
+
         group.MapGet("/statements/{statementId:guid}/reconciliation", async Task<IResult> (Guid companyId, Guid statementId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
         {
             if (!Identity(user,out var tenant,out var actor) || ds is null) return Results.Unauthorized();
