@@ -138,7 +138,7 @@ export default function JournalWorkspace() {
     <div className="panel-head"><div><h3>ثبت سند حسابداری</h3><p>پیش‌نویس واقعی از طریق API؛ کنترل توازن، نوع تفصیلی و گردش تأیید</p></div><span className="tag">متصل به هسته اسناد</span></div>
     <div className="account-connection">
       <label>شناسه شرکت<input value={companyId} onChange={e=>setCompanyId(e.target.value)} placeholder="UUID شرکت" dir="ltr"/></label>
-      <label>وضعیت ورود سازمانی<input type="password" value={token ? "فعال" : ""} onChange={e= readOnly>setToken(e.target.value)} placeholder="از دکمه ورود سازمانی استفاده کنید" dir="ltr" autoComplete="off"/></label>
+      <label>وضعیت ورود سازمانی<input type="password" value={token ? "فعال" : ""} onChange={e=>setToken(e.target.value)} placeholder="از دکمه ورود سازمانی استفاده کنید" dir="ltr" autoComplete="off" readOnly/></label>
       <button className="primary-button" disabled={!configured||busy} onClick={loadReferenceData}>دریافت حساب‌ها و ابعاد</button>
     </div>
     <div className="account-security-note">توکن فقط در حافظه صفحه نگهداری می‌شود. ثبت سند به شناسه دوره مالی باز و مجوزهای معتبر نیاز دارد. تأیید و ثبت دفترکل طبق کنترل‌های تفکیک وظایف API انجام می‌شود.</div>
