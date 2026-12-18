@@ -245,7 +245,7 @@ export default function AccountsWorkspace() {
     </div>
     <div className="account-connection">
       <label>شناسه شرکت (Company ID)<input value={companyId} onChange={e=>setCompanyId(e.target.value)} placeholder="UUID شرکت" dir="ltr" autoComplete="off" /></label>
-      <label>توکن دسترسی معتبر (Bearer JWT)<input value={token} onChange={e= readOnly>setToken(e.target.value)} placeholder="توکن صادرشده توسط ارائه‌دهنده هویت" type="password" dir="ltr" autoComplete="off" /></label>
+      <label>وضعیت ورود سازمانی<input value={token ? "فعال" : ""} onChange={e= readOnly>setToken(e.target.value)} placeholder="از دکمه ورود سازمانی استفاده کنید" type="password" dir="ltr" autoComplete="off" /></label>
       <button className="primary-button" disabled={!configured || loading} onClick={loadAccounts}>{loading ? "در حال دریافت..." : "دریافت کدینگ واقعی"}</button>
     </div>
     <div className="account-security-note">توکن فقط در حافظه همین صفحه نگهداری می‌شود و در مرورگر ذخیره دائمی نمی‌شود. توکن باید از ارائه‌دهنده هویت مورد اعتماد صادر شده باشد و شناسه tenant و کاربر معتبر داشته باشد. صدور و مدیریت حساب کاربری هنوز در سامانه پیاده‌سازی نشده است.</div>
