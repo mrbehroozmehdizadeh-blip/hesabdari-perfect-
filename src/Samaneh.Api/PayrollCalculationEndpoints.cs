@@ -63,7 +63,7 @@ public static class PayrollCalculationEndpoints
   if(bracketRules.Length==1){await using var q=new NpgsqlCommand("SELECT lower_bound,upper_bound,rate_percent,fixed_offset FROM payroll_tax_brackets WHERE tenant_id=@t AND company_id=@c AND jurisdiction_code=@j AND is_active AND effective_from<=@start AND (effective_to IS NULL OR effective_to>=@end) ORDER BY lower_bound",c,tx);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("j",jurisdiction);q.Parameters.AddWithValue("start",start);q.Parameters.AddWithValue("end",end);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))brackets.Add(new(r.GetDecimal(0),r.IsDBNull(1)?null:r.GetDecimal(1),r.GetDecimal(2),r.GetDecimal(3)));if(brackets.Count==0)return Results.Conflict(new{error="جدول طبقات مالیاتی مؤثر برای این دوره تعریف نشده است."});}
   var calculated=new List<ResultRow>();var periodDays=end.DayNumber-start.DayNumber+1;
   foreach(var e in emps){
-   var basePayResult=Samaneh.Domain.PayrollBasePayCalculator.Calculate(e.Basis,e.Salary,e.Days,e.Hours,e.Worked,e.Leave,e.WorkedHours);var basePay=basePayResult.Amount;
+   var paid=e.Worked+e.Leave;var basePayResult=Samaneh.Domain.PayrollBasePayCalculator.Calculate(e.Basis,e.Salary,e.Days,e.Hours,e.Worked,e.Leave,e.WorkedHours);var basePay=basePayResult.Amount;
    var lines=new List<Line>();if(basePay>0)lines.Add(new("BASE-SALARY","حقوق پایه","BASE_EARNING",e.Basis,null,null,e.Salary,0,basePayResult.PaidQuantity,basePay,true,true));
    decimal earnings=basePay,deductions=0,tax=0,employer=0,taxable=basePay,insurable=basePay;
    var comps=new List<Comp>();await using(var q=new NpgsqlCommand("""
