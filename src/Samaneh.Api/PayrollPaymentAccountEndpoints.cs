@@ -127,11 +127,9 @@ public static class PayrollPaymentAccountEndpoints
    SELECT l.employee_number,l.employee_name,l.employee_id,p.id,p.bank_name,p.country_code,p.currency_code,p.account_identifier_ciphertext,
           p.encryption_nonce,p.encryption_tag,p.key_version,l.payment_amount::text
      FROM payroll_payment_batch_lines l
-     LEFT JOIN LATERAL(
-       SELECT * FROM employee_payment_accounts x
-        WHERE x.tenant_id=l.tenant_id AND x.company_id=l.company_id AND x.employee_id=l.employee_id
-          AND x.is_primary AND x.is_active ORDER BY x.created_at DESC LIMIT 1
-     ) p ON true
+     LEFT JOIN employee_payment_accounts p
+       ON p.tenant_id=l.tenant_id AND p.company_id=l.company_id
+      AND p.id=l.employee_payment_account_id AND p.employee_id=l.employee_id
     WHERE l.tenant_id=@t AND l.company_id=@c AND l.batch_id=@batch AND l.line_status='PENDING'
     ORDER BY l.employee_number
    """,c,tx))
