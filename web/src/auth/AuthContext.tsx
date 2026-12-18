@@ -86,6 +86,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           window.history.replaceState({}, document.title, window.location.pathname);
           if (redirectCallback === pending) redirectCallback = null;
           accept(callbackUser);
+        } else if (params.has("state")) {
+          await manager.signoutRedirectCallback();
+          window.history.replaceState({}, document.title, window.location.pathname);
+          accept(null);
         } else {
           accept(await manager.getUser());
         }
