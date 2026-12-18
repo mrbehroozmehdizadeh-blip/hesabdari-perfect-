@@ -1,3 +1,4 @@
+import { useAuth } from "./auth/AuthContext";
 import { useMemo, useState } from "react";
 
 type Account={id:string;code:string;name:string;accountClass:string;detailMode:string;isPostable:boolean;isActive:boolean};
@@ -15,7 +16,7 @@ const clsLabel:Record<string,string>={ASSET:"دارایی",LIABILITY:"بدهی",
 const fmt=(v:string)=>{const [a,b=""]=v.split(".");const tail=b.replace(/0+$/,"");return a.replace(/\B(?=(\d{3})+(?!\d))/g,"٬")+(tail?"٫"+tail:"");};
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;};
 export default function SourceDocumentJournalWorkspace(){
- const [company,setCompany]=useState("");const [token,setToken]=useState("");
+ const [company,setCompany]=useState("");const { accessToken: token } = useAuth();
  const [accounts,setAccounts]=useState<Account[]>([]);const [dimensions,setDimensions]=useState<Dimension[]>([]);const [periods,setPeriods]=useState<Period[]>([]);
  const [invoices,setInvoices]=useState<Invoice[]>([]);const [instruments,setInstruments]=useState<Instrument[]>([]);const [settlements,setSettlements]=useState<Settlement[]>([]);
  const [kind,setKind]=useState<"INVOICE"|"SETTLEMENT"|"TREASURY">("INVOICE");const [invoiceId,setInvoiceId]=useState("");const [settlementId,setSettlementId]=useState("");const [instrumentId,setInstrumentId]=useState("");
@@ -45,7 +46,7 @@ export default function SourceDocumentJournalWorkspace(){
  const currency=kind==="INVOICE"||kind==="SETTLEMENT"?invoice?.currencyCode:instrument?.currencyCode;
  return <section className="panel account-panel source-journal-workspace">
   <div className="panel-head"><div><h3>اتصال اسناد تجاری و خزانه به حسابداری</h3><p>ساخت پیش‌نویس حسابداری برای فاکتور، تسویه و چک با انتخاب کدینگ و تفصیلی‌ها</p></div><span className="tag">متصل به API</span></div>
-  <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>{setCompany(e.target.value);setAccounts([]);setInvoices([]);setInstruments([]);setSettlements([]);setPeriods([]);}} placeholder="UUID شرکت" dir="ltr"/></label><label>توکن کاربر<input type="password" value={token} onChange={e=>{setToken(e.target.value);setAccounts([]);setInvoices([]);setInstruments([]);setSettlements([]);setPeriods([]);}} placeholder="Bearer JWT" dir="ltr" autoComplete="off"/></label><button className="primary-button" disabled={!configured||busy} onClick={load}>بارگذاری اطلاعات مرجع</button></div>
+  <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>{setCompany(e.target.value);setAccounts([]);setInvoices([]);setInstruments([]);setSettlements([]);setPeriods([]);}} placeholder="UUID شرکت" dir="ltr"/></label><button className="primary-button" disabled={!configured||busy} onClick={load}>بارگذاری اطلاعات مرجع</button></div>
   <p className="account-security-note">این گردش فقط پیش‌نویس ایجاد می‌کند؛ هیچ سندی ارسال، تأیید یا قطعی نمی‌شود و هیچ پرداخت بانکی انجام نمی‌گیرد. دسترسی ماژول منبع و JOURNALS_CREATE در سرور کنترل می‌شود. مبالغ و ارز از سند اصلی خوانده می‌شوند.</p>
   {error&&<div className="account-alert error" role="alert">{error}</div>}{notice&&<div className="account-alert success" role="status">{notice}</div>}
   <section className="invoice-section"><h4>۱. انتخاب نوع سند منبع</h4><div className="account-form-grid">

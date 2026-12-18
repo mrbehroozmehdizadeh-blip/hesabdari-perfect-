@@ -1,3 +1,4 @@
+import { useAuth } from "./auth/AuthContext";
 import { useEffect, useMemo, useState } from "react";
 
 type Period = { id:string; code:string; startsOn:string; endsOn:string; status:string };
@@ -15,7 +16,7 @@ const newKey = () => globalThis.crypto?.randomUUID?.() ?? (Date.now().toString()
 
 export default function YearEndClosingWorkspace() {
   const [companyId,setCompanyId]=useState("");
-  const [token,setToken]=useState("");
+  const { accessToken: token } = useAuth();
   const [periods,setPeriods]=useState<Period[]>([]);
   const [accounts,setAccounts]=useState<Account[]>([]);
   const [sourcePeriodId,setSourcePeriodId]=useState("");
@@ -123,7 +124,6 @@ export default function YearEndClosingWorkspace() {
     <div className="panel-head"><div><h3>بستن سال مالی و انتقال مانده</h3><p>گردش واقعی سند بستن، قفل دوره، افتتاحیه و تطبیق مانده‌ها از طریق API</p></div><span className="tag">متصل به API</span></div>
     <div className="account-connection">
       <label>شناسه شرکت<input value={companyId} onChange={e=>setCompanyId(e.target.value)} placeholder="UUID شرکت" dir="ltr"/></label>
-      <label>توکن دسترسی<input type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="Bearer JWT · در صورت نیاز کاربر را عوض کنید" dir="ltr" autoComplete="off"/></label>
       <button className="primary-button" disabled={!configured||busy} onClick={()=>run(loadData)}>دریافت دوره‌ها و حساب‌ها</button>
     </div>
     <div className="account-security-note">توکن فقط در حافظه همین صفحه نگهداری می‌شود. برای رعایت Maker-Checker ممکن است لازم باشد پیش از تأیید یا ثبت قطعی، توکن کاربر مجاز دیگری را وارد کنید. کنترل‌های دسترسی API در همه مراحل برقرار است.</div>

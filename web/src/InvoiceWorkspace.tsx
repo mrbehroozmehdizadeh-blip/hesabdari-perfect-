@@ -1,3 +1,4 @@
+import { useAuth } from "./auth/AuthContext";
 import { useState } from "react";
 
 type Partner={id:string;code:string;name:string;type:string;isActive:boolean};
@@ -6,7 +7,7 @@ type Aging={type:string;currencyCode:string;bucket:string;count:number;overdueCo
 const fmt=(v:string)=>{const [a,b=""]=v.split(".");const tail=b.replace(/0+$/,"");return a.replace(/\B(?=(\d{3})+(?!\d))/g,"٬")+(tail?"٫"+tail:"");};
 const bucketLabel=(v:string)=>({NOT_DUE:"سررسیدنشده",DAYS_01_30:"۱ تا ۳۰ روز",DAYS_31_60:"۳۱ تا ۶۰ روز",DAYS_61_90:"۶۱ تا ۹۰ روز",DAYS_90_PLUS:"بیش از ۹۰ روز"}[v]??v);
 export default function InvoiceWorkspace(){
- const [company,setCompany]=useState("");const [token,setToken]=useState("");
+ const [company,setCompany]=useState("");const { accessToken: token } = useAuth();
  const [partners,setPartners]=useState<Partner[]>([]);const [invoices,setInvoices]=useState<Invoice[]>([]);const [aging,setAging]=useState<Aging[]>([]);
  const [type,setType]=useState("SALE");const [partnerId,setPartnerId]=useState("");const [number,setNumber]=useState("");
  const [invoiceDate,setInvoiceDate]=useState(new Date().toISOString().slice(0,10));const [dueDate,setDueDate]=useState(new Date(Date.now()+30*86400000).toISOString().slice(0,10));
@@ -26,7 +27,7 @@ export default function InvoiceWorkspace(){
  const selectedInvoice=invoices.find(i=>i.id===selected);
  return <section className="panel account-panel invoice-workspace">
   <div className="panel-head"><div><h3>فاکتورهای فروش و خرید، تسویه و مطالبات</h3><p>ثبت فاکتور، دریافت/پرداخت مرحله‌ای و گزارش سنی مانده‌ها</p></div><span className="tag">متصل به API</span></div>
-  <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>{setCompany(e.target.value);setPartners([]);setInvoices([]);setAging([]);}} placeholder="UUID شرکت" dir="ltr"/></label><label>توکن کاربر<input type="password" value={token} onChange={e=>{setToken(e.target.value);setPartners([]);setInvoices([]);setAging([]);}} placeholder="Bearer JWT" dir="ltr" autoComplete="off"/></label><button className="primary-button" disabled={busy||!company.trim()||!token.trim()} onClick={load}>{busy?"در حال دریافت…":"بارگذاری فاکتورها و طرف‌حساب‌ها"}</button></div>
+  <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>{setCompany(e.target.value);setPartners([]);setInvoices([]);setAging([]);}} placeholder="UUID شرکت" dir="ltr"/></label><button className="primary-button" disabled={busy||!company.trim()||!token.trim()} onClick={load}>{busy?"در حال دریافت…":"بارگذاری فاکتورها و طرف‌حساب‌ها"}</button></div>
   <p className="account-security-note">مبالغ به‌صورت اعشاری دقیق نگهداری می‌شوند؛ تسویه بیش از مانده با کنترل هم‌زمانی در پایگاه داده رد می‌شود. گزارش سنی به تفکیک ارز است. این مرحله فاکتور و تسویه را ثبت می‌کند اما سند حسابداری یا پرداخت بانکی خودکار ایجاد نمی‌کند.</p>
   {error&&<div className="account-alert error" role="alert">{error}</div>}{notice&&<div className="account-alert success" role="status">{notice}</div>}
   <section className="invoice-section"><h4>۱. ثبت فاکتور فروش یا خرید</h4>
