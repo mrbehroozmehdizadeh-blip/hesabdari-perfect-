@@ -1,5 +1,5 @@
 import { useAuth } from "./auth/AuthContext";
-import { useEffect, useState } from "react";
+import { useState, useEffect } from "react";
 
 type JournalSummary = {
   id:string; entryNumber:string; entryDate:string; currency:string; status:string;
@@ -78,7 +78,7 @@ export default function JournalApprovalInbox(){
     <div className="panel-head"><div><h3>کارتابل گردش و تأیید اسناد</h3><p>صف اسناد در انتظار، بررسی سوابق ایجادکننده و تأییدکننده و ثبت قطعی</p></div><span className="tag">متصل به API</span></div>
     <div className="account-connection">
       <label>شناسه شرکت<input value={companyId} onChange={e=>{setCompanyId(e.target.value);setRows([]);setSelected(null);}} placeholder="UUID شرکت" dir="ltr"/></label>
-      <label>وضعیت ورود سازمانی مجاز<input type="password" value={token ? "فعال" : ""}  placeholder="از دکمه ورود سازمانی استفاده کنید" dir="ltr" autoComplete="off" readOnly/></label>
+      <label>وضعیت ورود سازمانی مجاز<input type="password" value={token ? "فعال" : ""} onChange={e=>{setToken(e.target.value);setRows([]);setSelected(null);}} placeholder="از دکمه ورود سازمانی استفاده کنید" dir="ltr" autoComplete="off" readOnly/></label>
       <button className="primary-button" disabled={!configured||busy} onClick={()=>run(refresh)}>دریافت کارتابل</button>
     </div>
     <div className="account-security-note">این کارتابل با هویت کاربر واردشده عمل می‌کند. API علاوه بر مجوز نقش، ایجادکننده را از تأیید سند خودش منع می‌کند و ثبت‌کننده دفترکل باید از ایجادکننده و تأییدکننده مستقل باشد. برای هر نقش، توکن همان کاربر باید استفاده شود؛ تعویض توکن به‌تنهایی مجوز جدید ایجاد نمی‌کند.</div>
