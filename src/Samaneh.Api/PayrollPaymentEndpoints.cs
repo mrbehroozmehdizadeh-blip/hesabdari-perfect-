@@ -37,7 +37,16 @@ public static class PayrollPaymentEndpoints
    JOIN bank_accounts k ON k.tenant_id=b.tenant_id AND k.company_id=b.company_id AND k.id=b.bank_account_id
    WHERE b.tenant_id=@t AND b.company_id=@c AND b.id=@id
   """,c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",batchId);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();head=new{number=r.GetString(0),payrollRunId=r.GetGuid(1),payrollRunNumber=r.GetString(2),bankAccountId=r.GetGuid(3),bankName=r.GetString(4),bankAccountTitle=r.GetString(5),currency=r.GetString(6),amount=r.GetString(7),lineCount=r.GetInt32(8),status=r.GetString(9),createdBy=r.GetGuid(10),approvedBy=r.IsDBNull(11)?(Guid?)null:r.GetGuid(11),approvedAt=r.IsDBNull(12)?(DateTime?)null:r.GetDateTime(12)};}
-  var lines=new List<object>();await using(var q=new NpgsqlCommand("SELECT id,employee_number,employee_name,payment_amount::text,line_status,bank_statement_line_id,settled_by,settled_at FROM payroll_payment_batch_lines WHERE tenant_id=@t AND company_id=@c AND batch_id=@id ORDER BY employee_number",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",batchId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))lines.Add(new{id=r.GetGuid(0),employeeNumber=r.GetString(1),employeeName=r.GetString(2),amount=r.GetString(3),status=r.GetString(4),bankStatementLineId=r.IsDBNull(5)?(Guid?)null:r.GetGuid(5),settledBy=r.IsDBNull(6)?(Guid?)null:r.GetGuid(6),settledAt=r.IsDBNull(7)?(DateTime?)null:r.GetDateTime(7)});}
+  var lines=new List<object>();await using(var q=new NpgsqlCommand("""
+   SELECT l.id,l.employee_number,l.employee_name,l.payment_amount::text,l.line_status,l.bank_statement_line_id,
+          l.settled_by,l.settled_at,p.bank_name,p.masked_identifier
+     FROM payroll_payment_batch_lines l
+     LEFT JOIN employee_payment_accounts p
+       ON p.tenant_id=l.tenant_id AND p.company_id=l.company_id
+      AND p.id=l.employee_payment_account_id AND p.employee_id=l.employee_id
+    WHERE l.tenant_id=@t AND l.company_id=@c AND l.batch_id=@id
+    ORDER BY l.employee_number
+  """,c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",batchId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))lines.Add(new{id=r.GetGuid(0),employeeNumber=r.GetString(1),employeeName=r.GetString(2),amount=r.GetString(3),status=r.GetString(4),bankStatementLineId=r.IsDBNull(5)?(Guid?)null:r.GetGuid(5),settledBy=r.IsDBNull(6)?(Guid?)null:r.GetGuid(6),settledAt=r.IsDBNull(7)?(DateTime?)null:r.GetDateTime(7),bankName=r.IsDBNull(8)?null:r.GetString(8),maskedAccount=r.IsDBNull(9)?null:r.GetString(9)});}
   await tx.CommitAsync(ct);return Results.Ok(new{batch=head,lines});
  }
  private static async Task<IResult> Create(Guid companyId,Guid runId,CreatePayrollPaymentBatch input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
