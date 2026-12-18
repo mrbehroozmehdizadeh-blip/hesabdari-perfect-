@@ -108,7 +108,7 @@ For the local Development Compose stack only, `VITE_ALLOW_MANUAL_TOKEN=true` ena
 
 ### Compose environment profiles
 
-The Compose API can use one authentication profile at a time:
+The Compose API defaults to `ASPNETCORE_ENVIRONMENT=Production` and fails closed unless OIDC is configured. The checked-in `.env.example` explicitly selects Development for local use. The Compose web build defaults `VITE_ALLOW_MANUAL_TOKEN` to `false`; only the local `.env.example` opts into the development-only manual token field. The Compose API can use one authentication profile at a time:
 
 - Local development: set a private `AUTHENTICATION_SIGNING_KEY` of at least 32 bytes, leave `OIDC_AUTHORITY` empty, and keep `ASPNETCORE_ENVIRONMENT=Development`. The app-wide manual-token field is enabled only for this development build.
 - OIDC deployment: set `ASPNETCORE_ENVIRONMENT=Production`, `OIDC_AUTHORITY` to the trusted HTTPS issuer (the same value is passed to the SPA), `OIDC_API_AUDIENCE` to the exact access-token audience, `VITE_OIDC_CLIENT_ID`, optional `VITE_OIDC_REDIRECT_URI`, and `WEB_ORIGIN`; leave `AUTHENTICATION_SIGNING_KEY` empty. Rebuild the web image with `VITE_ALLOW_MANUAL_TOKEN=false`. The redirect URI must exactly match the registered SPA redirect URI.
