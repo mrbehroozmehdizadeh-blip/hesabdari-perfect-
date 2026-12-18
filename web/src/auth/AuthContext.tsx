@@ -109,7 +109,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [manager]);
 
+  const manualTokenAllowed = import.meta.env.VITE_ALLOW_MANUAL_TOKEN === "true";
+
   const setManualToken = useCallback((value: string) => {
+    if (!manualTokenAllowed) return;
     setManualTokenState(value.trim());
     if (value.trim()) {
       setUser(null);
@@ -118,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } else {
       setStatus(manager ? "anonymous" : "unconfigured");
     }
-  }, [manager]);
+  }, [manager, manualTokenAllowed]);
 
   const signIn = useCallback(async () => {
     if (!manager) throw new Error("ارائه‌دهنده OIDC در تنظیمات رابط کاربری پیکربندی نشده است.");
@@ -146,7 +149,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus(manager ? "anonymous" : "unconfigured");
   }, [manager, user]);
 
-  const manualTokenAllowed = import.meta.env.VITE_ALLOW_MANUAL_TOKEN === "true";
   const value = useMemo<AuthContextValue>(() => ({
     status: manualToken ? "authenticated" : status,
     accessToken: user?.access_token ?? manualToken,
