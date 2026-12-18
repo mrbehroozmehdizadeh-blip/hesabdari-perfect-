@@ -1,3 +1,4 @@
+import { useAuth } from "./auth/AuthContext";
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -31,7 +32,7 @@ const fmt = (units:bigint) => {
 
 export default function JournalWorkspace() {
   const [companyId,setCompanyId]=useState("");
-  const [token,setToken]=useState("");
+  const { accessToken: token } = useAuth();
   const [periodId,setPeriodId]=useState("");
   const [periods,setPeriods]=useState<FiscalPeriod[]>([]);
   const [journalRows,setJournalRows]=useState<JournalSummary[]>([]);
@@ -135,7 +136,6 @@ export default function JournalWorkspace() {
     <div className="panel-head"><div><h3>ثبت سند حسابداری</h3><p>پیش‌نویس واقعی از طریق API؛ کنترل توازن، نوع تفصیلی و گردش تأیید</p></div><span className="tag">متصل به هسته اسناد</span></div>
     <div className="account-connection">
       <label>شناسه شرکت<input value={companyId} onChange={e=>setCompanyId(e.target.value)} placeholder="UUID شرکت" dir="ltr"/></label>
-      <label>توکن دسترسی<input type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="Bearer JWT" dir="ltr" autoComplete="off"/></label>
       <button className="primary-button" disabled={!configured||busy} onClick={loadReferenceData}>دریافت حساب‌ها و ابعاد</button>
     </div>
     <div className="account-security-note">توکن فقط در حافظه صفحه نگهداری می‌شود. ثبت سند به شناسه دوره مالی باز و مجوزهای معتبر نیاز دارد. تأیید و ثبت دفترکل طبق کنترل‌های تفکیک وظایف API انجام می‌شود.</div>
