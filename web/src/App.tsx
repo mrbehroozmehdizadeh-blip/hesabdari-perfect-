@@ -19,6 +19,7 @@ import CostAccountingWorkspace from "./CostAccountingWorkspace";
 import ProductionWorkspace from "./ProductionWorkspace";
 import PayrollWorkspace from "./PayrollWorkspace";
 import MembershipWorkspace from "./MembershipWorkspace";
+import { AuthProvider, useAuth } from "./auth/AuthContext";
 
 type ModuleKey = "overview" | "accounts" | "journals" | "ledger" | "treasury" | "inventory" | "production" | "reports" | "audit" | "yearEnd" | "approvals" | "bank" | "bankRules" | "cashPosition" | "cashFlow" | "treasuryAllocations" | "partnersTreasury" | "invoices" | "sourceJournals" | "fixedAssets" | "budgets" | "costAccounting" | "production" | "payroll" | "memberships";
 const modules: { key: ModuleKey; label: string; icon: string; status: string }[] = [
@@ -48,7 +49,8 @@ const modules: { key: ModuleKey; label: string; icon: string; status: string }[]
 ];
 const money = (n: number) => new Intl.NumberFormat("fa-IR").format(n) + " ریال";
 
-export default function App() {
+function AppShell() {
+  const { isAuthenticated, isLoading: authLoading, error: authError, configurationReady, login, logout } = useAuth();
   const [active, setActive] = useState<ModuleKey>("overview");
   const [showInfo, setShowInfo] = useState(false);
   const [apiStatus, setApiStatus] = useState<"checking" | "connected" | "unavailable">("checking");
@@ -83,8 +85,10 @@ export default function App() {
       <div className="sidebar-bottom"><span className="live-dot" /> پیش‌نمایش رابط کاربری <small>وضعیت API: {apiStatus === "connected" ? "در دسترس" : apiStatus === "checking" ? "در حال بررسی" : "غیردر‌دسترس"} · پایگاه داده: {databaseStatus === "connected" ? "متصل" : databaseStatus === "checking" ? "در حال بررسی" : "غیرمتصل"}</small></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><div className="breadcrumb">سامانه مالی <span>/</span> {selected.label}</div><h1>{active === "overview" ? "داشبورد مدیریت مالی" : selected.label}</h1></div><div className="top-actions"><span className={`api-status ${apiStatus}`}>API: {apiStatus === "checking" ? "در حال بررسی" : apiStatus === "connected" ? "در دسترس" : "غیردر‌دسترس"}</span><span className={`api-status ${databaseStatus}`}>PostgreSQL: {databaseStatus === "checking" ? "در حال بررسی" : databaseStatus === "connected" ? "متصل" : "غیرمتصل"}</span><span className="period">دوره مالی: نمونه ۱۴۰۵</span><button className="help" onClick={() => setShowInfo(!showInfo)}>راهنمای وضعیت</button></div></header>
-      {showInfo && <div className="info-banner"><strong>شفافیت نسخه نمایشی:</strong> ارقام داشبورد و نمودارها نمونه نمایشی‌اند. در GitHub Pages اتصال backend وجود ندارد؛ در اجرای Docker، دو نشانگر مستقل سلامت API و اتصال PostgreSQL را آزمایش می‌کنند. صفحه‌های کدینگ، اسناد و دفتر کل در اجرای Docker با توکن معتبر به API متصل‌اند؛ ارقام داشبورد همچنان نمونه‌اند. سایر ماژول‌ها هنوز عملیاتی نیستند.</div>}
+      <header className="topbar"><div><div className="breadcrumb">سامانه مالی <span>/</span> {selected.label}</div><h1>{active === "overview" ? "داشبورد مدیریت مالی" : selected.label}</h1></div><div className="top-actions"><span className={`api-status ${apiStatus}`}>API: {apiStatus === "checking" ? "در حال بررسی" : apiStatus === "connected" ? "در دسترس" : "غیردر‌دسترس"}</span><span className={`api-status ${databaseStatus}`}>PostgreSQL: {databaseStatus === "checking" ? "در حال بررسی" : databaseStatus === "connected" ? "متصل" : "غیرمتصل"}</span><span className="period">دوره مالی: نمونه ۱۴۰۵</span><span className={`api-status ${isAuthenticated ? "connected" : "unavailable"}`}>{isAuthenticated ? "ورود سازمانی فعال" : "بدون ورود"}</span><button className="help" disabled={authLoading || (!isAuthenticated && !configurationReady)} onClick={() => isAuthenticated ? logout() : void login()}>{authLoading ? "در حال احراز هویت…" : isAuthenticated ? "خروج امن" : configurationReady ? "ورود سازمانی" : "تنظیم ورود لازم است"}</button><button className="help" onClick={() => setShowInfo(!showInfo)}>راهنمای وضعیت</button></div></header>
+      {authError && <div className="info-banner" role="alert">{authError}</div>}
+      {!isAuthenticated && <div className="info-banner">برای استفاده از ماژول‌های متصل به API، ابتدا از طریق ارائه‌دهنده هویت سازمانی وارد شوید. توکن دسترسی فقط در حافظه نشست نگهداری می‌شود.</div>}
+      {showInfo && <div className="info-banner"><strong>شفافیت نسخه نمایشی:</strong> ارقام داشبورد و نمودارها نمونه نمایشی‌اند. در GitHub Pages اتصال backend وجود ندارد؛ در اجرای Docker، دو نشانگر مستقل سلامت API و اتصال PostgreSQL را آزمایش می‌کنند. صفحه‌های کدینگ، اسناد و دفتر کل در اجرای Docker پس از ورود سازمانی به API متصل‌اند؛ ارقام داشبورد همچنان نمونه‌اند. سایر ماژول‌ها هنوز عملیاتی نیستند.</div>}
       {active === "overview" && <><section className="welcome"><div><span className="eyebrow">نمای مدیریتی یکپارچه</span><h2>تصویر روشن‌تری از وضعیت مالی سازمان</h2><p>زیرساخت یکپارچه حسابداری، عملیات و تحلیل مدیریتی در حال ساخت است.</p></div><div className="welcome-symbol">₪</div></section>
         <section className="metrics">
           <article className="metric"><span>دارایی‌ها</span><strong>{money(128450000000)}</strong><small>عدد نمونه نمایشی</small></article>
@@ -120,4 +124,9 @@ export default function App() {
       <footer className="footer"><span>سامانه مالی و جامع هوشمند</span><span>{window.location.hostname.endsWith("github.io") ? "پیش‌نمایش ایستا · GitHub Pages" : "اجرای محلی Docker · کدینگ متصل به API"}</span></footer>
     </main>
   </div>;
+}
+
+
+export default function App() {
+  return <AuthProvider><AppShell /></AuthProvider>;
 }
