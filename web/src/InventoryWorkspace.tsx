@@ -1,3 +1,4 @@
+import { useAuth } from "./auth/AuthContext";
 import { useState } from "react";
 type Warehouse={id:string;code:string;name:string;address:string;isActive:boolean};
 type Item={id:string;code:string;name:string;unit:string;barcode:string;category:string;isActive:boolean};
@@ -5,7 +6,7 @@ type Stock={warehouseId:string;warehouseName:string;itemId:string;itemCode:strin
 type Account={id:string;code:string;name:string;accountClass:string;isActive:boolean;isPostable:boolean};
 type Line={itemId:string;quantity:string;unitCost:string};
 export default function InventoryWorkspace(){
- const [company,setCompany]=useState("");const [token,setToken]=useState("");const [warehouses,setWarehouses]=useState<Warehouse[]>([]);const [items,setItems]=useState<Item[]>([]);const [stock,setStock]=useState<Stock[]>([]);
+ const [company,setCompany]=useState("");const { accessToken: token } = useAuth();const [warehouses,setWarehouses]=useState<Warehouse[]>([]);const [items,setItems]=useState<Item[]>([]);const [stock,setStock]=useState<Stock[]>([]);
  const [warehouse,setWarehouse]=useState({code:"",name:"",address:""});const [item,setItem]=useState({code:"",name:"",unit:"عدد",barcode:"",category:""});
  const [type,setType]=useState("RECEIPT");const [number,setNumber]=useState("");const [date,setDate]=useState(new Date().toISOString().slice(0,10));const [source,setSource]=useState("");const [destination,setDestination]=useState("");const [description,setDescription]=useState("");const [lines,setLines]=useState<Line[]>([{itemId:"",quantity:"1",unitCost:"0"}]);
  const [movements,setMovements]=useState<any[]>([]);const [accounts,setAccounts]=useState<Account[]>([]);const [mappings,setMappings]=useState<Record<string,string>>({INVENTORY_ASSET:"",INVENTORY_RECEIPT_CLEARING:"",INVENTORY_COGS:""});const [periodId,setPeriodId]=useState("");const [entryNumber,setEntryNumber]=useState("");const [postedDocumentId,setPostedDocumentId]=useState("");const [accountingDraft,setAccountingDraft]=useState<any>(null);const [error,setError]=useState("");const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);
@@ -24,7 +25,7 @@ export default function InventoryWorkspace(){
  async function createAccountingDraft(){if(!postedDocumentId||!periodId||!entryNumber.trim())throw new Error("سند انبار ثبت‌شده، دوره مالی و شماره سند حسابداری الزامی است.");const p=await request(base+"/documents/"+postedDocumentId+"/accounting-draft",{method:"POST",body:JSON.stringify({fiscalPeriodId:periodId,entryNumber})});setAccountingDraft(p);setNotice("پیش‌نویس سند حسابداری ایجاد شد؛ تأیید و ثبت دفترکل باید در گردش مستقل انجام شود.");}
  return <section className="panel account-panel">
   <div className="panel-head"><div><h3>مدیریت کالا، انبار و دفتر گردش موجودی</h3><p>رسید، حواله خروج و انتقال بین انبارها با میانگین موزون متحرک</p></div><span className="tag">API عملیاتی · فاز اول</span></div>
-  <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>{setCompany(e.target.value);setWarehouses([]);setItems([]);setStock([]);}} placeholder="UUID شرکت" dir="ltr"/></label><label>توکن کاربر<input type="password" value={token} onChange={e=>{setToken(e.target.value);setWarehouses([]);setItems([]);setStock([]);}} placeholder="Bearer JWT" dir="ltr" autoComplete="off"/></label><button className="primary-button" disabled={busy||!company.trim()||!token.trim()} onClick={load}>بارگذاری اطلاعات</button></div>
+  <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>{setCompany(e.target.value);setWarehouses([]);setItems([]);setStock([]);}} placeholder="UUID شرکت" dir="ltr"/></label><button className="primary-button" disabled={busy||!company.trim()||!token.trim()} onClick={load}>بارگذاری اطلاعات</button></div>
   <p className="account-security-note">موجودی منفی مجاز نیست؛ اسناد ثبت‌شده و گردش‌های ایجادشده تغییرناپذیرند. این فاز دفتر موجودی عملیاتی را ثبت می‌کند و هنوز سند حسابداری خودکار ایجاد نمی‌کند.</p>
   {error&&<div className="account-alert error" role="alert">{error}</div>}{notice&&<div className="account-alert success" role="status">{notice}</div>}
   <section className="invoice-section"><h4>۱. تعریف انبار و کالا</h4><div className="account-form-grid">
