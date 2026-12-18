@@ -1,3 +1,4 @@
+import { useAuth } from "./auth/AuthContext";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -24,7 +25,9 @@ const detailLabels: Record<string, string> = { NONE: "بدون تفصیلی", FI
 
 export default function AccountsWorkspace() {
   const [companyId, setCompanyId] = useState("");
-  const [token, setToken] = useState("");
+  const { accessToken } = useAuth();
+  const [token, setToken] = useState(accessToken);
+  useEffect(() => setToken(accessToken), [accessToken]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -242,7 +245,7 @@ export default function AccountsWorkspace() {
     </div>
     <div className="account-connection">
       <label>شناسه شرکت (Company ID)<input value={companyId} onChange={e=>setCompanyId(e.target.value)} placeholder="UUID شرکت" dir="ltr" autoComplete="off" /></label>
-      <label>توکن دسترسی معتبر (Bearer JWT)<input value={token} onChange={e=>setToken(e.target.value)} placeholder="توکن صادرشده توسط ارائه‌دهنده هویت" type="password" dir="ltr" autoComplete="off" /></label>
+      <label>توکن دسترسی معتبر (Bearer JWT)<input value={token} onChange={e= readOnly>setToken(e.target.value)} placeholder="توکن صادرشده توسط ارائه‌دهنده هویت" type="password" dir="ltr" autoComplete="off" /></label>
       <button className="primary-button" disabled={!configured || loading} onClick={loadAccounts}>{loading ? "در حال دریافت..." : "دریافت کدینگ واقعی"}</button>
     </div>
     <div className="account-security-note">توکن فقط در حافظه همین صفحه نگهداری می‌شود و در مرورگر ذخیره دائمی نمی‌شود. توکن باید از ارائه‌دهنده هویت مورد اعتماد صادر شده باشد و شناسه tenant و کاربر معتبر داشته باشد. صدور و مدیریت حساب کاربری هنوز در سامانه پیاده‌سازی نشده است.</div>
