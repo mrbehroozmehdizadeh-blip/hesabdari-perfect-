@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useAuth } from "./auth/AuthContext";
+import { useState, useEffect } from "react";
 type Account={id:string;code:string;name:string;accountClass:string;normalBalance:string;detailMode:string;isActive:boolean;isPostable:boolean};
 type Period={id:string;code:string;status:string};
 type Center={id:string;code:string;name:string;isActive:boolean};
@@ -8,7 +9,9 @@ type Rule={id:string;elementCode:string;elementName:string;sourceCenterCode:stri
 type Batch={id:string;number:string;period:string;costElementCode:string;costElementName:string;sourceCostCenterCode:string;sourceCostCenterName:string;amount:string;journalEntryId:string|null;journalStatus:string|null};
 const fmt=(v:string|number)=>{const [a,b=""]=String(v).split(".");const tail=(b??"").replace(/0+$/,"");return a.replace(/\B(?=(\d{3})+(?!\d))/g,"٬")+(tail?"٫"+tail:"");};
 export default function CostAccountingWorkspace(){
- const [company,setCompany]=useState("");const [token,setToken]=useState("");const [data,setData]=useState<any>(null);const [accounts,setAccounts]=useState<Account[]>([]);const [periods,setPeriods]=useState<Period[]>([]);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
+ const [company,setCompany]=useState("");const { accessToken } = useAuth();
+  const [token, setToken] = useState(accessToken);
+  useEffect(() => setToken(accessToken), [accessToken]);const [data,setData]=useState<any>(null);const [accounts,setAccounts]=useState<Account[]>([]);const [periods,setPeriods]=useState<Period[]>([]);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
  const [tx,setTx]=useState({number:"CST-001",transactionDate:new Date().toISOString().slice(0,10),fiscalPeriodId:"",costCenterId:"",costElementId:"",expenseAccountId:"",offsetAccountId:"",amount:"",quantity:"0",description:""});
  const [rule,setRule]=useState({costElementId:"",sourceCostCenterId:"",targetCostCenterId:"",weight:"1"});
  const [alloc,setAlloc]=useState({number:"ALLOC-001",allocationDate:new Date().toISOString().slice(0,10),fiscalPeriodId:"",costElementId:"",sourceCostCenterId:""});
@@ -25,7 +28,7 @@ export default function CostAccountingWorkspace(){
  const offsetAccounts=accounts.filter(a=>a.isActive&&a.isPostable&&a.detailMode==="NONE"&&((a.accountClass==="ASSET"&&a.normalBalance==="DEBIT")||(a.accountClass==="LIABILITY"&&a.normalBalance==="CREDIT")));
  return <section className="panel account-panel">
  <div className="panel-head"><div><h3>حسابداری بهای تمام‌شده و تخصیص سربار</h3><p>ثبت هزینه مستقیم با مرکز و عنصر هزینه؛ تخصیص وزنی سربار با سند حسابداری متوازن</p></div><span className="tag">متصل به دفترکل</span></div>
- <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="Company GUID"/></label><label>توکن دسترسی<input type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="Bearer token"/></label><button disabled={busy||!company||!token} onClick={load}>دریافت اطلاعات</button></div>
+ <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="Company GUID"/></label><label>توکن دسترسی<input type="password" value={token} onChange={e= readOnly>setToken(e.target.value)} placeholder="Bearer token"/></label><button disabled={busy||!company||!token} onClick={load}>دریافت اطلاعات</button></div>
  {error&&<p role="alert" className="error">{error}</p>}{notice&&<p className="success">{notice}</p>}
  {data&&<>
  <div className="metrics"><article className="metric"><span>هزینه‌های ثبت‌شده</span><strong>{transactions.length}</strong></article><article className="metric"><span>قواعد تخصیص</span><strong>{rules.length}</strong></article><article className="metric"><span>بچ‌های تخصیص</span><strong>{batches.length}</strong></article><article className="metric"><span>اسناد پیش‌نویس</span><strong>{transactions.filter(x=>x.journalStatus==="DRAFT").length+batches.filter(x=>x.journalStatus==="DRAFT").length}</strong></article></div>
