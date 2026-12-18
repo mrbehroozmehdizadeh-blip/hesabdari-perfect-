@@ -99,7 +99,7 @@ The SPA now supports OpenID Connect Authorization Code with PKCE through `oidc-c
 - `VITE_OIDC_REDIRECT_URI`: exact registered redirect URI; defaults to the Vite base URL.
 - `VITE_OIDC_SCOPE`: defaults to `openid profile email samaneh-api`; the identity provider must issue an API access token with the exact configured API audience.
 
-Register the exact redirect and post-logout redirect URIs with the identity provider. Enable Authorization Code + PKCE (S256), public-client mode, and CORS for the browser token endpoint. The access token must carry a non-empty GUID `tenant_id` claim and a GUID `sub` claim because the API enforces both. Configure the provider's claim mapping and audience; do not weaken API claim validation to accommodate a provider default.
+Register the exact redirect and post-logout redirect URIs with the identity provider. Enable Authorization Code + PKCE (S256), public-client mode, and CORS for the browser discovery and token endpoints. The access token must carry a non-empty GUID `tenant_id` claim and a GUID `sub` claim because the API enforces both. Configure the provider's claim mapping and audience; do not weaken API claim validation to accommodate a provider default.
 
 The SPA stores the OIDC user/access token in an in-memory store only. The temporary OIDC transaction state/verifier uses sessionStorage solely to survive the authorization redirect. No refresh token or offline_access scope is requested; an expired access token requires interactive sign-in again. Sign-out attempts the provider's end-session endpoint and clears the local user session.
 
@@ -111,6 +111,6 @@ For the local Development Compose stack only, `VITE_ALLOW_MANUAL_TOKEN=true` ena
 The Compose API can use one authentication profile at a time:
 
 - Local development: set a private `AUTHENTICATION_SIGNING_KEY` of at least 32 bytes, leave `OIDC_AUTHORITY` empty, and keep `ASPNETCORE_ENVIRONMENT=Development`. The app-wide manual-token field is enabled only for this development build.
-- OIDC deployment: set `ASPNETCORE_ENVIRONMENT=Production`, `OIDC_AUTHORITY` to the trusted HTTPS issuer, `OIDC_API_AUDIENCE` to the exact access-token audience, `VITE_OIDC_CLIENT_ID`, and `WEB_ORIGIN`; leave `AUTHENTICATION_SIGNING_KEY` empty. Rebuild the web image with `VITE_ALLOW_MANUAL_TOKEN=false`. The redirect URI must exactly match the registered SPA redirect URI.
+- OIDC deployment: set `ASPNETCORE_ENVIRONMENT=Production`, `OIDC_AUTHORITY` to the trusted HTTPS issuer (the same value is passed to the SPA), `OIDC_API_AUDIENCE` to the exact access-token audience, `VITE_OIDC_CLIENT_ID`, optional `VITE_OIDC_REDIRECT_URI`, and `WEB_ORIGIN`; leave `AUTHENTICATION_SIGNING_KEY` empty. Rebuild the web image with `VITE_ALLOW_MANUAL_TOKEN=false`. The redirect URI must exactly match the registered SPA redirect URI.
 
 Never set both `OIDC_AUTHORITY` and `AUTHENTICATION_SIGNING_KEY`; the API rejects simultaneous profiles. Do not commit the development signing key or any production secrets to source control. Compose does not provision an identity-provider tenant or client.
