@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useAuth } from "./auth/AuthContext";
+import { useState, useEffect } from "react";
 type Account={id:string;code:string;name:string;accountClass:string;detailMode:string;normalBalance:string;isActive:boolean;isPostable:boolean};
 type Asset={id:string;code:string;name:string;acquisitionDate:string;cost:string;residualValue:string;usefulLifeMonths:number;warehouseId:string;warehouse:string;status:string;accumulatedDepreciation:string;impairment:string;bookValue:string};
 type Warehouse={id:string;code:string;name:string};
 const fmt=(v:string)=>{const [a,b=""]=v.split(".");const tail=(b??"").replace(/0+$/,"");return a.replace(/\B(?=(\d{3})+(?!\d))/g,"٬")+(tail?"٫"+tail:"");};
 export default function FixedAssetsWorkspace(){
- const [company,setCompany]=useState("");const [token,setToken]=useState("");const [data,setData]=useState<any>(null);const [accounts,setAccounts]=useState<Account[]>([]);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
+ const [company,setCompany]=useState("");const { accessToken } = useAuth();
+  const [token, setToken] = useState(accessToken);
+  useEffect(() => setToken(accessToken), [accessToken]);const [data,setData]=useState<any>(null);const [accounts,setAccounts]=useState<Account[]>([]);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
  const [mapping,setMapping]=useState({assetAccountId:"",accumulatedDepreciationAccountId:"",depreciationExpenseAccountId:"",impairmentAllowanceAccountId:"",impairmentExpenseAccountId:"",disposalGainAccountId:"",disposalLossAccountId:""});
  const [reg,setReg]=useState({code:"",name:"",acquisitionDate:new Date().toISOString().slice(0,10),cost:"",residualValue:"0",usefulLifeMonths:"60",warehouseId:"",counterAccountId:"",fiscalPeriodId:"",documentNumber:""});
  const [op,setOp]=useState({assetId:"",fiscalPeriodId:"",documentNumber:"",eventDate:new Date().toISOString().slice(0,10),periodStart:new Date().toISOString().slice(0,10),periodEnd:new Date().toISOString().slice(0,10),periodMonths:"1",amount:"",proceeds:"",proceedsAccountId:"",targetWarehouseId:""});
@@ -19,7 +22,7 @@ export default function FixedAssetsWorkspace(){
  const select=(value:string,onChange:(v:string)=>void,cls:string,empty:string,balance:string)=><select value={value} onChange={e=>onChange(e.target.value)}><option value="">{empty}</option>{opts(cls,balance).map(a=><option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select>;
  return <section className="panel account-panel">
  <div className="panel-head"><div><h3>دارایی‌های ثابت و استهلاک</h3><p>ثبت دارایی، محاسبه استهلاک خط مستقیم، کاهش ارزش، واگذاری و انتقال با گردش تأیید مستقل حسابداری</p></div><span className="tag">API عملیاتی</span></div>
- <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="Company GUID"/></label><label>توکن دسترسی<input type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="Bearer token"/></label><button disabled={busy||!company||!token} onClick={load}>دریافت اطلاعات</button></div>
+ <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="Company GUID"/></label><label>توکن دسترسی<input type="password" value={token} onChange={e= readOnly>setToken(e.target.value)} placeholder="Bearer token"/></label><button disabled={busy||!company||!token} onClick={load}>دریافت اطلاعات</button></div>
  {error&&<p role="alert" className="error">{error}</p>}{notice&&<p className="success">{notice}</p>}
  {data&&<>
  <div className="metrics"><article className="metric"><span>تعداد دارایی</span><strong>{assets.length}</strong></article><article className="metric"><span>بهای تمام‌شده</span><strong>{fmt(assets.reduce((s,x)=>s+Number(x.cost),0).toString())}</strong></article><article className="metric"><span>استهلاک انباشته</span><strong>{fmt(assets.reduce((s,x)=>s+Number(x.accumulatedDepreciation),0).toString())}</strong></article><article className="metric"><span>ارزش دفتری</span><strong>{fmt(assets.reduce((s,x)=>s+Number(x.bookValue),0).toString())}</strong></article></div>
