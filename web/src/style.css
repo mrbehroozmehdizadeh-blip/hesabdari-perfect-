@@ -150,3 +150,38 @@
 .source-role-card select[multiple]{min-height:110px}
 .source-journal-workspace .invoice-section ul{padding-right:22px;line-height:2}
 @media(max-width:640px){.source-role-grid{grid-template-columns:1fr}}
+
+.membership-workspace{margin-top:10px}
+.membership-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.membership-stats>div{background:#f6f9f7;border:1px solid #e7eeea;border-radius:9px;padding:12px 15px}
+.membership-stats strong,.membership-stats span{display:block}
+.membership-stats strong{font-size:19px;color:#245d54}
+.membership-stats span{font-size:10px;color:#81918a;margin-top:3px}
+.membership-section{margin-top:20px}
+.membership-section>.panel-head{margin-bottom:12px}
+.membership-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px;background:#f8faf9;border:1px solid #e8efeb;border-radius:10px}
+.membership-form label{display:grid;gap:6px;color:#61736c;font-size:11px}
+.membership-form input,.membership-form select,.membership-form textarea,.request-actions input{width:100%;min-width:0;padding:10px 11px;border:1px solid #dce6e1;border-radius:8px;background:#fff;color:#354b45;font:inherit;font-size:11px}
+.membership-form textarea{resize:vertical;line-height:1.8}
+.membership-form .wide-field{grid-column:1/-1}
+.primary-action,.secondary-action{border:0;border-radius:8px;padding:9px 14px;font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
+.primary-action{background:#1d6e63;color:#fff}
+.secondary-action{background:#fff1ef;color:#a14d43;border:1px solid #f0d7d2}
+.primary-action:disabled,.secondary-action:disabled{opacity:.55;cursor:not-allowed}
+.workspace-alert{margin:12px 0;padding:10px 13px;border-radius:8px;font-size:11px;line-height:1.8}
+.workspace-alert.error{background:#fff1ef;border:1px solid #f1d8d3;color:#974c42}
+.workspace-alert.success{background:#edf8f1;border:1px solid #d3eadb;color:#34724e}
+.workspace-hint,.empty-row{color:#87968f;font-size:11px;line-height:1.8;padding:10px}
+.membership-status{display:inline-block;padding:4px 8px;border-radius:6px;font-size:10px;background:#f0f3f2;color:#697a73}
+.membership-status.active,.membership-status.approved{background:#e9f7ef;color:#28734e}
+.membership-status.inactive,.membership-status.rejected{background:#fff1ef;color:#9a4d43}
+.membership-status.pending{background:#fff7e8;color:#8b6a2c}
+.muted-code{display:block;color:#9aa8a2;font-size:9px;margin-top:3px;direction:ltr;text-align:right}
+.membership-requests{display:grid;gap:10px}
+.membership-request{border:1px solid #e8efeb;border-radius:9px;padding:13px 14px;background:#fff}
+.membership-request-head{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#34514a;font-size:12px}
+.request-meta{margin-top:8px;color:#8a9992;font-size:10px}
+.membership-request p{margin:9px 0;color:#52665e;font-size:11px;line-height:1.8}
+.request-review-reason{display:block;color:#9a6259;font-size:10px;margin:7px 0}
+.request-actions{display:grid;grid-template-columns:minmax(150px,auto) minmax(150px,1fr) auto;gap:8px;align-items:center;margin-top:10px}
+@media(max-width:700px){.membership-form{grid-template-columns:1fr}.membership-form .wide-field{grid-column:auto}.membership-stats{gap:6px}.membership-stats>div{padding:9px}.membership-stats strong{font-size:16px}.request-actions{grid-template-columns:1fr}.account-connection{grid-template-columns:1fr}}
