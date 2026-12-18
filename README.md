@@ -65,7 +65,7 @@ GitHub repository settings may require enabling **Settings → Pages → Build a
 Copy-Item .env.example .env
 ```
 
-فایل خصوصی `.env` را باز کنید و برای `POSTGRES_PASSWORD` و `AUTHENTICATION_SIGNING_KEY` مقادیر تصادفی و قوی قرار دهید. فایل واقعی `.env` نباید commit شود.
+فایل خصوصی `.env` را باز کنید و برای `POSTGRES_PASSWORD` و `AUTHENTICATION_SIGNING_KEY` مقادیر تصادفی و قویِ مخصوص توسعه قرار دهید. برای اتصال به OIDC، کلید HS256 محلی را خالی کنید و `AUTHENTICATION_AUTHORITY`، `AUTHENTICATION_AUDIENCE` و متغیرهای عمومی `VITE_OIDC_*` را مطابق سند راه‌اندازی هویت تنظیم کنید. فایل واقعی `.env` نباید commit شود.
 
 سپس اجرا کنید:
 
