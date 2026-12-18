@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using Xunit;
 using Samaneh.Api;
 
 namespace Samaneh.Api.IntegrationTests;
