@@ -89,3 +89,18 @@ The static GitHub Pages preview does not have a backend and cannot use the live 
 The API now fails closed at startup in the Production environment unless a trusted HTTPS OIDC authority and an explicit API audience are configured. The local shared-secret HS256 profile is restricted to Development and Testing; Staging and Production reject it. This prevents a production deployment from silently starting with authentication disabled or with the development signing profile. The existing JWT validation still checks signature, issuer, audience, lifetime, algorithm and the required GUID tenant/subject claims.
 
 This guard does not provision users, create an identity-provider tenant, or configure a real OIDC client. Before deployment, an operator must configure the selected identity provider, exact API audience, trusted issuer/claims mapping, HTTPS callback origins and secret management.
+
+## Browser OIDC authorization-code flow (batch 14)
+
+The SPA now supports OpenID Connect Authorization Code with PKCE through `oidc-client-ts`. Configure these build-time variables for the web image:
+
+- `VITE_OIDC_AUTHORITY`: trusted HTTPS issuer/discovery authority.
+- `VITE_OIDC_CLIENT_ID`: public SPA client identifier; no client secret belongs in browser code.
+- `VITE_OIDC_REDIRECT_URI`: exact registered redirect URI; defaults to the Vite base URL.
+- `VITE_OIDC_SCOPE`: defaults to `openid profile email samaneh-api`; the identity provider must issue an API access token with the exact configured API audience.
+
+Register the exact redirect and post-logout redirect URIs with the identity provider. Enable Authorization Code + PKCE (S256), public-client mode, and CORS for the browser token endpoint. The access token must carry a non-empty GUID `tenant_id` claim and a GUID `sub` claim because the API enforces both. Configure the provider's claim mapping and audience; do not weaken API claim validation to accommodate a provider default.
+
+The SPA stores the OIDC user/access token in an in-memory store only. The temporary OIDC transaction state/verifier uses sessionStorage solely to survive the authorization redirect. No refresh token or offline_access scope is requested; an expired access token requires interactive sign-in again. Sign-out attempts the provider's end-session endpoint and clears the local user session.
+
+For the local Development Compose stack only, `VITE_ALLOW_MANUAL_TOKEN=true` enables a single app-wide manual development-token field. Set it to `false` for any shared or production build. Production API startup already rejects local HS256 and requires HTTPS OIDC. A frontend build must be rebuilt whenever these VITE settings change because they are embedded at build time.
