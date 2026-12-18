@@ -59,11 +59,13 @@ jobs:
       - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-test-password
+          ASPNETCORE_ENVIRONMENT: Development
           AUTHENTICATION_SIGNING_KEY: ci-only-signing-key-with-at-least-32-bytes
         run: docker compose config --quiet
       - name: Run full Docker Compose stack and smoke tests
         env:
           POSTGRES_PASSWORD: ci-test-password
+          ASPNETCORE_ENVIRONMENT: Development
           AUTHENTICATION_SIGNING_KEY: ci-only-signing-key-with-at-least-32-bytes
           POSTGRES_HOST_PORT: 0
         run: |
@@ -82,6 +84,7 @@ jobs:
         if: always()
         env:
           POSTGRES_PASSWORD: ci-test-password
+          ASPNETCORE_ENVIRONMENT: Development
           AUTHENTICATION_SIGNING_KEY: ci-only-signing-key-with-at-least-32-bytes
           POSTGRES_HOST_PORT: 55432
         run: docker compose down --volumes
