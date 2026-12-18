@@ -48,7 +48,7 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=samaneh;Username=samaneh_app;Password=${POSTGRES_PASSWORD}
       Authentication__SigningKey: ${AUTHENTICATION_SIGNING_KEY:-}
       Authentication__Issuer: ${AUTHENTICATION_ISSUER:-samaneh-local}
@@ -68,7 +68,7 @@ services:
         VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-}
         VITE_OIDC_REDIRECT_URI: ${VITE_OIDC_REDIRECT_URI:-}
         VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid profile email samaneh-api}
-        VITE_ALLOW_MANUAL_TOKEN: ${VITE_ALLOW_MANUAL_TOKEN:-true}
+        VITE_ALLOW_MANUAL_TOKEN: ${VITE_ALLOW_MANUAL_TOKEN:-false}
     restart: unless-stopped
     depends_on:
       - api
