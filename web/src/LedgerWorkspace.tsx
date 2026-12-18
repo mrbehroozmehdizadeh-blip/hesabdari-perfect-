@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useAuth } from "./auth/AuthContext";
+import { useState, useEffect } from "react";
 
 type FiscalPeriod = { id:string; code:string; startsOn:string; endsOn:string; status:string };
 type TrialRow = { accountId:string; code:string; name:string; normalBalance:string; debit:string; credit:string; debitBalance:string; creditBalance:string };
@@ -17,7 +18,9 @@ const dateLabel=(value:string)=>new Date(value+"T00:00:00").toLocaleDateString("
 
 export default function LedgerWorkspace(){
  const [companyId,setCompanyId]=useState("");
- const [token,setToken]=useState("");
+ const { accessToken } = useAuth();
+  const [token, setToken] = useState(accessToken);
+  useEffect(() => setToken(accessToken), [accessToken]);
  const [periods,setPeriods]=useState<FiscalPeriod[]>([]);
  const [periodId,setPeriodId]=useState("");
  const [trial,setTrial]=useState<TrialBalance|null>(null);
@@ -83,7 +86,7 @@ export default function LedgerWorkspace(){
   <div className="panel-head"><div><h3>دفتر کل و تراز آزمایشی</h3><p>گزارش بر مبنای سطرهای قطعی دفتر کل؛ اسناد پیش‌نویس و تأییدنشده در این گزارش وارد نمی‌شوند.</p></div><span className="tag">متصل به API</span></div>
   <div className="ledger-toolbar">
    <label>شناسه شرکت<input value={companyId} onChange={e=>{setCompanyId(e.target.value);connectChanged();}} placeholder="UUID شرکت" dir="ltr"/></label>
-   <label>توکن دسترسی<input type="password" value={token} onChange={e=>{setToken(e.target.value);connectChanged();}} placeholder="Bearer JWT" dir="ltr" autoComplete="off"/></label>
+   <label>توکن دسترسی<input type="password" value={token} onChange={e= readOnly>{setToken(e.target.value);connectChanged();}} placeholder="Bearer JWT" dir="ltr" autoComplete="off"/></label>
    <button className="primary-button" disabled={!configured||loading} onClick={loadPeriods}>دریافت دوره‌ها و تراز</button>
   </div>
   <p className="account-security-note">توکن فقط در حافظه همین صفحه نگهداری می‌شود. مشاهده دفتر کل نیازمند مجوز LEDGER_READ است.</p>
