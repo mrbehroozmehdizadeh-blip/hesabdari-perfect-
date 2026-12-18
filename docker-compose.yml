@@ -48,11 +48,12 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=samaneh;Username=samaneh_app;Password=${POSTGRES_PASSWORD}
-      Authentication__SigningKey: ${AUTHENTICATION_SIGNING_KEY:?Set AUTHENTICATION_SIGNING_KEY in your private .env file}
-      Authentication__Issuer: samaneh-local
-      Authentication__Audience: samaneh-local-web
+      Authentication__SigningKey: ${AUTHENTICATION_SIGNING_KEY:-}
+      Authentication__Authority: ${AUTHENTICATION_AUTHORITY:-}
+      Authentication__Issuer: ${AUTHENTICATION_ISSUER:-samaneh-local}
+      Authentication__Audience: ${AUTHENTICATION_AUDIENCE:-samaneh-local-web}
       Cors__AllowedOrigins__0: http://localhost:8081
     ports:
       - "8080:8080"
@@ -63,6 +64,10 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_BASE_PATH: /
+        VITE_OIDC_AUTHORITY: ${VITE_OIDC_AUTHORITY:-}
+        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-}
+        VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-}
+        VITE_OIDC_REDIRECT_URI: ${VITE_OIDC_REDIRECT_URI:-}
     restart: unless-stopped
     depends_on:
       - api
