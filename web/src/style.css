@@ -185,3 +185,7 @@
 .request-review-reason{display:block;color:#9a6259;font-size:10px;margin:7px 0}
 .request-actions{display:grid;grid-template-columns:minmax(150px,auto) minmax(150px,1fr) auto;gap:8px;align-items:center;margin-top:10px}
 @media(max-width:700px){.membership-form{grid-template-columns:1fr}.membership-form .wide-field{grid-column:auto}.membership-stats{gap:6px}.membership-stats>div{padding:9px}.membership-stats strong{font-size:16px}.request-actions{grid-template-columns:1fr}.account-connection{grid-template-columns:1fr}}
+
+.auth-token-input{width:min(230px,28vw);min-width:145px;padding:8px 10px;border:1px solid #dce6e1;border-radius:8px;background:#fff;color:#354b45;font:inherit;font-size:11px}
+.auth-token-input:focus{outline:2px solid #8fc5b5;outline-offset:1px}
+@media(max-width:900px){.top-actions{flex-wrap:wrap}.auth-token-input{width:160px}}
