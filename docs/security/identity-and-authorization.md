@@ -82,3 +82,10 @@ The Docker development stack serves the React application and proxies `/api/*` t
 For local development only, `scripts/dev/Initialize-LocalCompany.ps1` creates a new tenant, company and `FINANCE_ADMIN` membership, writes a bootstrap audit event, and issues an eight-hour HS256 token using the local Compose signing key. It must be run only against the local development Compose database. The generated role and token are deliberately not a production identity workflow. Production must use a trusted HTTPS OIDC provider with asymmetric signing keys and a controlled user/company provisioning process.
 
 The static GitHub Pages preview does not have a backend and cannot use the live chart-of-accounts operations. The operational UI path is the local Docker web origin (or a separately deployed web origin configured with an approved API gateway and identity provider).
+
+
+## Production startup guard (batch 13)
+
+The API now fails closed at startup in the Production environment unless a trusted HTTPS OIDC authority and an explicit API audience are configured. The local shared-secret HS256 profile is restricted to Development and Testing; Staging and Production reject it. This prevents a production deployment from silently starting with authentication disabled or with the development signing profile. The existing JWT validation still checks signature, issuer, audience, lifetime, algorithm and the required GUID tenant/subject claims.
+
+This guard does not provision users, create an identity-provider tenant, or configure a real OIDC client. Before deployment, an operator must configure the selected identity provider, exact API audience, trusted issuer/claims mapping, HTTPS callback origins and secret management.

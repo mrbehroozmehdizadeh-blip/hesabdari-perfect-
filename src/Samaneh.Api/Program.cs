@@ -1,3 +1,4 @@
+using Samaneh.Api;
 using System.Security.Claims;
 using System.Linq;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -22,23 +23,13 @@ if (allowedOrigins.Length > 0)
         policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
 }
 
-var key = builder.Configuration["Authentication:SigningKey"];
-var authority = builder.Configuration["Authentication:Authority"];
-var audience = builder.Configuration["Authentication:Audience"];
-var useOidc = !string.IsNullOrWhiteSpace(authority);
-var useLocalHmac = !string.IsNullOrWhiteSpace(key);
-var authenticationConfigured = useOidc || useLocalHmac;
-
-if (useOidc && useLocalHmac)
-    throw new InvalidOperationException("Configure either Authentication:Authority (OIDC) or Authentication:SigningKey (local HS256), not both.");
-if (useLocalHmac && System.Text.Encoding.UTF8.GetByteCount(key!) < 32)
-    throw new InvalidOperationException("Authentication:SigningKey must contain at least 32 UTF-8 bytes.");
-if (authenticationConfigured && string.IsNullOrWhiteSpace(audience))
-    throw new InvalidOperationException("Authentication:Audience is required when JWT authentication is enabled.");
-if (useLocalHmac && string.IsNullOrWhiteSpace(builder.Configuration["Authentication:Issuer"]))
-    throw new InvalidOperationException("Authentication:Issuer is required for local HS256 authentication.");
-if (useOidc && (!Uri.TryCreate(authority, UriKind.Absolute, out var authorityUri) || authorityUri.Scheme != Uri.UriSchemeHttps))
-    throw new InvalidOperationException("Authentication:Authority must be an absolute HTTPS OIDC authority.");
+var authentication = AuthenticationConfiguration.Resolve(builder.Configuration, builder.Environment);
+var key = authentication.SigningKey;
+var authority = authentication.Authority;
+var audience = authentication.Audience;
+var useOidc = authentication.UseOidc;
+var useLocalHmac = authentication.UseLocalHmac;
+var authenticationConfigured = authentication.Enabled;
 
 if (authenticationConfigured)
 {
