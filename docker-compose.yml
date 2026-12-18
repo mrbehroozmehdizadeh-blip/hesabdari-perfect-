@@ -54,7 +54,7 @@ services:
       Authentication__Authority: ${AUTHENTICATION_AUTHORITY:-}
       Authentication__Issuer: ${AUTHENTICATION_ISSUER:-samaneh-local}
       Authentication__Audience: ${AUTHENTICATION_AUDIENCE:-samaneh-local-web}
-      Cors__AllowedOrigins__0: http://localhost:8081
+      Cors__AllowedOrigins__0: ${CORS_ALLOWED_ORIGIN:-http://localhost:8081}
     ports:
       - "8080:8080"
 
