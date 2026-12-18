@@ -124,8 +124,8 @@ export default function MembershipWorkspace() {
       <label>شناسه شرکت (Company ID)
         <input value={companyId} onChange={e => setCompanyId(e.target.value)} placeholder="شناسه GUID شرکت" dir="ltr" />
       </label>
-      <label>توکن دسترسی (Bearer Token)
-        <input type="password" value={token} onChange={e = readOnly> setToken(e.target.value)} placeholder="توکن معتبر کاربر" dir="ltr" autoComplete="off" />
+      <label>وضعیت ورود سازمانی
+        <input type="password" value={token ? "فعال" : ""} onChange={e = readOnly> setToken(e.target.value)} placeholder="از دکمه ورود سازمانی استفاده کنید" dir="ltr" autoComplete="off" />
       </label>
       <button className="primary-action" type="button" disabled={!configured || loading} onClick={() => void load()}>
         {loading ? "در حال دریافت…" : "دریافت اطلاعات"}
