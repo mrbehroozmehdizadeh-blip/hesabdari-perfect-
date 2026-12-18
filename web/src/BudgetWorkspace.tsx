@@ -29,7 +29,7 @@ export default function BudgetWorkspace(){
  const selected=budgets.find(b=>b.id===line.budgetId);
  return <section className="panel account-panel">
  <div className="panel-head"><div><h3>بودجه‌ریزی و کنترل انحراف</h3><p>نسخه‌بندی بودجه، تأیید مستقل و مقایسه با گردش‌های قطعی دفترکل</p></div><span className="tag">متصل به دفترکل</span></div>
- <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="Company GUID"/></label><label>توکن دسترسی<input type="password" value={token} onChange={e= readOnly>setToken(e.target.value)} placeholder="Bearer token"/></label><button disabled={busy||!company||!token} onClick={load}>دریافت اطلاعات</button></div>
+ <div className="account-connection"><label>شناسه شرکت<input value={company} onChange={e=>setCompany(e.target.value)} placeholder="Company GUID"/></label><label>وضعیت ورود سازمانی<input type="password" value={token ? "فعال" : ""} onChange={e= readOnly>setToken(e.target.value)} placeholder="از دکمه ورود سازمانی استفاده کنید"/></label><button disabled={busy||!company||!token} onClick={load}>دریافت اطلاعات</button></div>
  {error&&<p role="alert" className="error">{error}</p>}{notice&&<p className="success">{notice}</p>}
  {data&&<>
  <div className="metrics"><article className="metric"><span>نسخه‌های بودجه</span><strong>{budgets.length}</strong></article><article className="metric"><span>ردیف‌های بودجه</span><strong>{lines.length}</strong></article><article className="metric"><span>مراکز هزینه</span><strong>{centers.length}</strong></article><article className="metric"><span>عناصر هزینه</span><strong>{elements.length}</strong></article></div>
