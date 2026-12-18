@@ -55,6 +55,8 @@ async function discover(): Promise<OidcMetadata> {
     throw new Error("تنظیمات ورود سازمانی ناقص است؛ نشانی OIDC، شناسه کارخواه و دامنه دسترسی API باید در تنظیمات ساخت وب تعریف شوند.");
   }
   if (!isSecureEndpoint(authority)) throw new Error("نشانی ارائه‌دهنده هویت باید HTTPS باشد.");
+  if (!configuredScope.split(/\\s+/).includes("openid")) throw new Error("دامنه دسترسی OIDC باید شامل openid باشد.");
+  if (!isSecureEndpoint(redirectUri())) throw new Error("نشانی بازگشت ورود باید HTTPS باشد؛ فقط localhost در توسعه مجاز است.");
   const response = await fetch(authority + "/.well-known/openid-configuration", { headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error("دریافت پیکربندی OIDC ناموفق بود.");
   const metadata = await response.json() as OidcMetadata;
