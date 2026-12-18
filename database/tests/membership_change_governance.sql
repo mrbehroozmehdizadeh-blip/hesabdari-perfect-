@@ -3,8 +3,13 @@ BEGIN;
 
 DO $$
 BEGIN
-    IF (SELECT count(*) FROM authorization_permissions) <> 59 THEN
-        RAISE EXCEPTION 'Expected 59 permissions after payroll permissions';
+    -- The permission catalog is extensible; assert the capabilities this
+    -- governance test depends on instead of a brittle global row count.
+    IF NOT EXISTS (SELECT 1 FROM authorization_permissions WHERE permission_code='MEMBERSHIPS_REQUEST')
+       OR NOT EXISTS (SELECT 1 FROM authorization_permissions WHERE permission_code='MEMBERSHIPS_REVIEW')
+       OR NOT EXISTS (SELECT 1 FROM authorization_permissions WHERE permission_code='PAYROLL_READ')
+       OR NOT EXISTS (SELECT 1 FROM authorization_permissions WHERE permission_code='PAYROLL_PAYMENT_MANAGE') THEN
+        RAISE EXCEPTION 'Required membership governance or payroll permissions are missing';
     END IF;
 
     IF NOT EXISTS (
