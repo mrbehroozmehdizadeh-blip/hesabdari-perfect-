@@ -48,12 +48,13 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=samaneh;Username=samaneh_app;Password=${POSTGRES_PASSWORD}
-      Authentication__SigningKey: ${AUTHENTICATION_SIGNING_KEY:?Set AUTHENTICATION_SIGNING_KEY in your private .env file}
-      Authentication__Issuer: samaneh-local
-      Authentication__Audience: samaneh-local-web
-      Cors__AllowedOrigins__0: http://localhost:8081
+      Authentication__SigningKey: ${AUTHENTICATION_SIGNING_KEY:-}
+      Authentication__Issuer: ${AUTHENTICATION_ISSUER:-samaneh-local}
+      Authentication__Authority: ${OIDC_AUTHORITY:-}
+      Authentication__Audience: ${OIDC_API_AUDIENCE:-samaneh-local-web}
+      Cors__AllowedOrigins__0: ${WEB_ORIGIN:-http://localhost:8081}
     ports:
       - "8080:8080"
 
