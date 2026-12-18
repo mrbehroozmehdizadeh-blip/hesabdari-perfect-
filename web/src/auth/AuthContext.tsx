@@ -90,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           accept(await manager.getUser());
         }
       } catch (e) {
+        redirectCallback = null;
         if (!active) return;
         setError(e instanceof Error ? e.message : "ورود سازمانی ناموفق بود.");
         setStatus("error");
