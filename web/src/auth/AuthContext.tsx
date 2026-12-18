@@ -21,6 +21,7 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+let redirectCallback: Promise<User> | null = null;
 
 function createManager(): UserManager | null {
   const authority = import.meta.env.VITE_OIDC_AUTHORITY?.trim();
@@ -80,10 +81,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const params = new URLSearchParams(window.location.search);
         if (params.has("code") || params.has("error")) {
-          await manager.signinRedirectCallback();
+          const pending = redirectCallback ??= manager.signinRedirectCallback();
+          const callbackUser = await pending;
           window.history.replaceState({}, document.title, window.location.pathname);
+          if (redirectCallback === pending) redirectCallback = null;
+          accept(callbackUser);
+        } else {
+          accept(await manager.getUser());
         }
-        accept(await manager.getUser());
       } catch (e) {
         if (!active) return;
         setError(e instanceof Error ? e.message : "ورود سازمانی ناموفق بود.");
@@ -113,7 +118,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async () => {
     if (!manager) throw new Error("ارائه‌دهنده OIDC در تنظیمات رابط کاربری پیکربندی نشده است.");
     setError("");
-    await manager.signinRedirect();
+    try {
+      await manager.signinRedirect();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "شروع ورود سازمانی ناموفق بود.");
+      setStatus("error");
+    }
   }, [manager]);
 
   const signOut = useCallback(async () => {
