@@ -44,27 +44,31 @@ jobs:
       - name: Prepare PostgreSQL account API integration database
         env:
           PGPASSWORD: ci-test-password
+          SAMANEH_RUNTIME_PASSWORD: ci-runtime-password
         run: |
           psql -h localhost -U samaneh_ci -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE samaneh_api_test OWNER samaneh_ci"
           for migration in database/migrations/*.sql; do
             echo "Applying $migration to account API test database"
-            psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f "$migration"
+            psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -v runtime_password="$SAMANEH_RUNTIME_PASSWORD" -f "$migration"
           done
       - name: Test
         env:
           SAMANEH_ACCOUNT_TEST_CONNECTION: Host=localhost;Port=5432;Database=samaneh_api_test;Username=samaneh_ci;Password=ci-test-password
+          SAMANEH_ACCOUNT_TEST_RUNTIME_CONNECTION: Host=localhost;Port=5432;Database=samaneh_api_test;Username=samaneh_runtime;Password=ci-runtime-password
         run: dotnet test Samaneh.sln --configuration Release --no-build
       - name: Build API container image
         run: docker build -f src/Samaneh.Api/Dockerfile -t samaneh-api:ci .
       - name: Validate Docker Compose configuration
         env:
           POSTGRES_PASSWORD: ci-test-password
+          SAMANEH_RUNTIME_PASSWORD: ci-runtime-password
           ASPNETCORE_ENVIRONMENT: Development
           AUTHENTICATION_SIGNING_KEY: ci-only-signing-key-with-at-least-32-bytes
         run: docker compose config --quiet
       - name: Run full Docker Compose stack and smoke tests
         env:
           POSTGRES_PASSWORD: ci-test-password
+          SAMANEH_RUNTIME_PASSWORD: ci-runtime-password
           ASPNETCORE_ENVIRONMENT: Development
           AUTHENTICATION_SIGNING_KEY: ci-only-signing-key-with-at-least-32-bytes
           POSTGRES_HOST_PORT: 0
@@ -84,6 +88,7 @@ jobs:
         if: always()
         env:
           POSTGRES_PASSWORD: ci-test-password
+          SAMANEH_RUNTIME_PASSWORD: ci-runtime-password
           ASPNETCORE_ENVIRONMENT: Development
           AUTHENTICATION_SIGNING_KEY: ci-only-signing-key-with-at-least-32-bytes
           POSTGRES_HOST_PORT: 55432
@@ -91,6 +96,7 @@ jobs:
       - name: Validate database migrations against PostgreSQL 18
         env:
           PGPASSWORD: ci-test-password
+          SAMANEH_RUNTIME_PASSWORD: ci-runtime-password
         run: |
           psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -f database/migrations/0001_financial_core.sql
           psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -f database/migrations/0002_company_memberships.sql
@@ -147,6 +153,8 @@ jobs:
           psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -f database/migrations/0053_payroll_payment_account_snapshot.sql
           psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -f database/migrations/0054_payroll_attendance_contract_capacity.sql
           psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -f database/migrations/0055_company_invitations.sql
+          psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -v runtime_password="$SAMANEH_RUNTIME_PASSWORD" -f database/migrations/0056_runtime_database_role.sql
+          psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -f database/tests/runtime_role_security_invariants.sql
           psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -f database/tests/company_invitation_invariants.sql
           psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -f database/tests/rbac_invariants.sql
           psql -h localhost -U samaneh_ci -d samaneh_ci -v ON_ERROR_STOP=1 -f database/tests/membership_role_integrity.sql
