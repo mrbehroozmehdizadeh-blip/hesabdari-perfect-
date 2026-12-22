@@ -86,8 +86,9 @@ public static class BankReconciliationEndpoints
                 input.Rows.Any(x=>x.Amount==0 || x.Description?.Length>500 || x.BankReference?.Length>160))
                 return Results.ValidationProblem(new Dictionary<string,string[]> { ["statement"]=["مشخصات صورت‌حساب یا سطرهای آن معتبر نیست."] });
             if (input.Rows.Select(x=>x.LineNumber).Distinct().Count()!=input.Rows.Count ||
-                input.Rows.Any(x=>x.LineNumber<1) || input.Rows.Sum(x=>x.Amount)!=input.ClosingBalance-input.OpeningBalance)
-                return Results.ValidationProblem(new Dictionary<string,string[]> { ["rows"]=["شماره ردیف‌ها باید یکتا و مثبت باشد و جمع گردش‌ها باید با اختلاف مانده ابتدا و انتها برابر شود."] });
+                input.Rows.Any(x=>x.LineNumber<1) ||
+                !BankStatementBalanceValidator.IsConsistent(input.OpeningBalance,input.ClosingBalance,input.Rows,out _))
+                return Results.ValidationProblem(new Dictionary<string,string[]> { ["rows"]=["شماره ردیف‌ها باید یکتا و مثبت باشند؛ مانده‌های پس از هر گردش و مانده پایانی نیز باید با مانده آغازین و جمع گردش‌ها سازگار باشند."] });
 
             await using var c=await ds.OpenConnectionAsync(ct);
             await using var tx=await c.BeginTransactionAsync(ct);
