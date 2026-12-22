@@ -78,6 +78,67 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AccountApi_RejectsIdentityWithoutTenantOrSubjectClaims()
+    {
+        if (_factory is null)
+            return;
+
+        foreach (var token in new[]
+        {
+            CreateTokenWithClaims(includeTenant: false, includeSubject: true),
+            CreateTokenWithClaims(includeTenant: true, includeSubject: false)
+        })
+        {
+            using var client = _factory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await client.GetAsync($"/api/companies/{_companyId}/accounts/");
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task AccountApi_RejectsExpiredAccessToken()
+    {
+        if (_factory is null)
+            return;
+
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", CreateTokenWithClaims(expiresAt: DateTimeOffset.UtcNow.AddMinutes(-5)));
+
+        using var response = await client.GetAsync($"/api/companies/{_companyId}/accounts/");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AccountApi_InactiveMembershipCannotReadCompanyData()
+    {
+        if (_factory is null || string.IsNullOrWhiteSpace(_connectionString))
+            return;
+
+        var inactiveUserId = Guid.NewGuid();
+        await using (var dataSource = NpgsqlDataSource.Create(_connectionString))
+        await using (var connection = await dataSource.OpenConnectionAsync())
+        await using (var command = new NpgsqlCommand("""
+            INSERT INTO company_memberships(tenant_id, company_id, user_id, role_code, is_active)
+            VALUES (@tenant, @company, @actor, 'FINANCE_ADMIN', false)
+            """, connection))
+        {
+            command.Parameters.AddWithValue("tenant", _tenantId);
+            command.Parameters.AddWithValue("company", _companyId);
+            command.Parameters.AddWithValue("actor", inactiveUserId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", CreateToken(_tenantId, inactiveUserId));
+
+        using var response = await client.GetAsync($"/api/companies/{_companyId}/accounts/");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
     public async Task AccountApi_DoesNotExposeCompanyToAnotherTenant()
     {
         if (_factory is null)
@@ -250,6 +311,31 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
             await command.ExecuteNonQueryAsync();
         }
         await transaction.CommitAsync();
+    }
+
+    private string CreateTokenWithClaims(
+        bool includeTenant = true,
+        bool includeSubject = true,
+        DateTimeOffset? expiresAt = null)
+    {
+        static string Encode(byte[] value) =>
+            Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+        var header = Encode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { alg = "HS256", typ = "JWT" })));
+        var claims = new Dictionary<string, object>
+        {
+            ["iss"] = Issuer,
+            ["aud"] = Audience,
+            ["exp"] = (expiresAt ?? DateTimeOffset.UtcNow.AddMinutes(10)).ToUnixTimeSeconds()
+        };
+        if (includeTenant) claims["tenant_id"] = _tenantId;
+        if (includeSubject) claims["sub"] = _actorId;
+
+        var payload = Encode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(claims)));
+        var unsigned = $"{header}.{payload}";
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(SigningKey));
+        var signature = Encode(hmac.ComputeHash(Encoding.UTF8.GetBytes(unsigned)));
+        return $"{unsigned}.{signature}";
     }
 
     private string CreateToken(Guid? tenantId = null, Guid? actorId = null)
