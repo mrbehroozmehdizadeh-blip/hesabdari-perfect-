@@ -47,7 +47,7 @@ public static class CashFlowForecastCalculator
                 currency.Any(character => !char.IsAsciiLetterUpper(character)))
                 throw new ArgumentException("Currency must be a three-letter uppercase code.", nameof(inputs));
 
-            if (!BucketOrder.ContainsKey(input.Bucket))
+            if (string.IsNullOrWhiteSpace(input.Bucket) || !BucketOrder.ContainsKey(input.Bucket))
                 throw new ArgumentException($"Unsupported cash-flow bucket '{input.Bucket}'.", nameof(inputs));
 
             if (!Enum.IsDefined(input.Direction))
