@@ -113,7 +113,7 @@ public static class BusinessPartnerTreasuryEndpoints
    var next=Normalize(input.Status);var reason=input.Reason?.Trim();
    if(next is null||!new[]{"DEPOSITED","CLEARED","PAID","BOUNCED","CANCELLED"}.Contains(next))
     return Results.ValidationProblem(new Dictionary<string,string[]>{{"status",["وضعیت مقصد معتبر نیست."]}});
-   if(reason?.Length>500||((next is "BOUNCED" or "CANCELLED")&&string.IsNullOrWhiteSpace(reason)))
+   if((reason?.Length ?? 0)>500||((next is "BOUNCED" or "CANCELLED")&&string.IsNullOrWhiteSpace(reason)))
     return Results.ValidationProblem(new Dictionary<string,string[]>{{"reason",["برای برگشت یا ابطال چک، دلیل حداکثر ۵۰۰ نویسه‌ای الزامی است."]}});
    await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
    if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"TREASURY_MANAGE",ct))return Results.Forbid();
