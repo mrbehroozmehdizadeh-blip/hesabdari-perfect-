@@ -6,6 +6,7 @@ DECLARE
  inv uuid:=gen_random_uuid(); ins uuid:=gen_random_uuid(); sid1 uuid:=gen_random_uuid(); sid2 uuid:=gen_random_uuid();
  accepted_count integer;
  invoice_balance numeric(28,8); instrument_face numeric(28,8); expected_inflow numeric(28,8);
+ reversal_count integer; blocked boolean:=false;
 BEGIN
  INSERT INTO tenants(tenant_code,display_name) VALUES('ALLOC-'||replace(t::text,'-',''),'Allocation test') RETURNING id INTO t;
  INSERT INTO companies(id,tenant_id,company_code,legal_name,functional_currency)
@@ -55,5 +56,53 @@ BEGIN
  SELECT count(*) INTO accepted_count FROM treasury_instrument_invoice_allocations
   WHERE tenant_id=t AND company_id=c AND instrument_id=ins;
  IF accepted_count<>1 THEN RAISE EXCEPTION 'Rejected allocation changed persisted allocation count'; END IF;
-END $$;
+
+ -- Bouncing an allocated cheque must be blocked until its invoice settlement is reversed.
+ BEGIN
+  UPDATE treasury_instruments SET instrument_status='BOUNCED'
+   WHERE tenant_id=t AND company_id=c AND id=ins;
+ EXCEPTION WHEN raise_exception THEN
+  blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Allocated instrument was bounced without reversing its invoice allocation'; END IF;
+
+ INSERT INTO treasury_instrument_invoice_allocation_reversals
+  (tenant_id,company_id,allocation_id,amount,reason,created_by)
+ SELECT tenant_id,company_id,id,amount,'Cheque returned by bank',gen_random_uuid()
+  FROM treasury_instrument_invoice_allocations
+  WHERE tenant_id=t AND company_id=c AND instrument_id=ins;
+
+ UPDATE treasury_instruments SET instrument_status='BOUNCED'
+  WHERE tenant_id=t AND company_id=c AND id=ins;
+
+ SELECT i.grand_total-coalesce(sum(s.amount),0) INTO invoice_balance
+  FROM invoice_documents i LEFT JOIN invoice_settlements s
+   ON s.tenant_id=i.tenant_id AND s.company_id=i.company_id AND s.invoice_id=i.id
+      AND (s.settlement_date<=CURRENT_DATE OR EXISTS (
+          SELECT 1 FROM treasury_instrument_invoice_allocations a
+           WHERE a.tenant_id=s.tenant_id AND a.company_id=s.company_id AND a.settlement_id=s.id
+      ))
+      AND NOT EXISTS (
+          SELECT 1 FROM treasury_instrument_invoice_allocations a
+          JOIN treasury_instrument_invoice_allocation_reversals r
+            ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
+           WHERE a.tenant_id=s.tenant_id AND a.company_id=s.company_id AND a.settlement_id=s.id
+      )
+  WHERE i.tenant_id=t AND i.company_id=c AND i.id=inv
+  GROUP BY i.id;
+ SELECT count(*) INTO reversal_count FROM treasury_instrument_invoice_allocation_reversals
+  WHERE tenant_id=t AND company_id=c;
+ IF invoice_balance<>800 OR reversal_count<>1 THEN
+  RAISE EXCEPTION 'Bounced cheque reversal must restore the allocated amount to open receivables';
+ END IF;
+
+ blocked:=false;
+ BEGIN
+  UPDATE treasury_instrument_invoice_allocation_reversals
+     SET reason='tampered' WHERE tenant_id=t AND company_id=c;
+ EXCEPTION WHEN raise_exception THEN
+  blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Allocation reversal record was mutable'; END IF;
+END $;
 ROLLBACK;
