@@ -151,6 +151,7 @@ CREATE OR REPLACE FUNCTION append_equipment_maintenance_event()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE kind varchar(12);
 BEGIN
+ IF TG_OP='UPDATE' AND OLD.order_status IS NOT DISTINCT FROM NEW.order_status THEN RETURN NEW; END IF;
  kind:=CASE WHEN TG_OP='INSERT' THEN 'CREATED'
   WHEN NEW.order_status='IN_PROGRESS' THEN 'STARTED'
   WHEN NEW.order_status='COMPLETED' THEN 'COMPLETED'
@@ -163,8 +164,7 @@ BEGIN
 END $$;
 CREATE TRIGGER trg_equipment_maintenance_event
  AFTER INSERT OR UPDATE ON equipment_maintenance_orders
- FOR EACH ROW WHEN (TG_OP='INSERT' OR OLD.order_status IS DISTINCT FROM NEW.order_status)
- EXECUTE FUNCTION append_equipment_maintenance_event();
+ FOR EACH ROW EXECUTE FUNCTION append_equipment_maintenance_event();
 
 CREATE OR REPLACE FUNCTION guard_equipment_maintenance_event_append_only()
 RETURNS trigger LANGUAGE plpgsql AS $$
