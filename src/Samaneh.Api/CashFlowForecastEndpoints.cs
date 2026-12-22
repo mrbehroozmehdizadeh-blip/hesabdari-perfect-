@@ -240,7 +240,7 @@ public static class CashFlowForecastEndpoints
                     activeBankAccountCount = accountCount,
                     accountsWithoutStatement = missingCount,
                     accountsWithStatementNotOnAsOf = dateMismatchCount,
-                    actualBankBalance = accountCount == 0 ? null : actualBalance.ToString("0.################", CultureInfo.InvariantCulture),
+                    actualBankBalance = accountCount == 0 || missingCount == accountCount ? null : actualBalance.ToString("0.################", CultureInfo.InvariantCulture),
                     netExpectedFlow = netFlow.ToString("0.################", CultureInfo.InvariantCulture),
                     projectedBalance = ready
                         ? (actualBalance + netFlow).ToString("0.################", CultureInfo.InvariantCulture)
