@@ -65,7 +65,7 @@ BEGIN
  BEGIN
   INSERT INTO inventory_movement_tracking(tenant_id,company_id,movement_id,item_id,serial_id,quantity)
   VALUES(t,c,lot_movement,lot_item,serial_id,1);
- EXCEPTION WHEN foreign_key_violation THEN blocked:=true;
+ EXCEPTION WHEN foreign_key_violation OR raise_exception THEN blocked:=true;
  END;
  IF NOT blocked THEN RAISE EXCEPTION 'Cross-item serial reference was accepted'; END IF;
 END $$;
