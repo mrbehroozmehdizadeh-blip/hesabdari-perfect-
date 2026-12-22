@@ -117,11 +117,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let expiryTimer = 0;
 
     const expireForInactivity = async () => {
+      if (!active) return;
+      setError("به‌دلیل ۱۵ دقیقه عدم فعالیت، نشست محلی پایان یافت؛ برای ادامه دوباره وارد شوید.");
       try { await manager.removeUser(); } catch { /* local state is still cleared below */ }
       if (!active) return;
       setUser(null);
       setStatus("anonymous");
-      setError("به‌دلیل ۱۵ دقیقه عدم فعالیت، نشست محلی پایان یافت؛ برای ادامه دوباره وارد شوید.");
     };
 
     const scheduleExpiry = () => {
@@ -138,11 +139,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lastActivityAt = Date.now();
       scheduleExpiry();
     };
+    const onPointerMove = () => {
+      if (Date.now() - lastActivityAt >= 1000) onActivity();
+    };
     const onVisibilityChange = () => {
       if (!document.hidden) scheduleExpiry();
     };
 
     window.addEventListener("pointerdown", onActivity, { passive: true });
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("keydown", onActivity);
     window.addEventListener("touchstart", onActivity, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -152,6 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       window.clearTimeout(expiryTimer);
       window.removeEventListener("pointerdown", onActivity);
+      window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("keydown", onActivity);
       window.removeEventListener("touchstart", onActivity);
       document.removeEventListener("visibilitychange", onVisibilityChange);
