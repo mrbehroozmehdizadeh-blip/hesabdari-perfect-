@@ -38,9 +38,27 @@ BEGIN
          ORDER BY c.relname
     LOOP
         IF NOT EXISTS (
-            SELECT 1 FROM pg_policy p WHERE p.polrelid = tenant_table.oid
+            SELECT 1
+              FROM pg_policy p
+             WHERE p.polrelid = tenant_table.oid
+               AND (
+                   COALESCE(pg_get_expr(p.polqual, p.polrelid), '') ILIKE '%app.tenant_id%'
+                   OR COALESCE(pg_get_expr(p.polwithcheck, p.polrelid), '') ILIKE '%app.tenant_id%'
+               )
         ) THEN
-            RAISE EXCEPTION 'Tenant-scoped table public.% has no row-level security policy',
+            RAISE EXCEPTION 'Tenant-scoped table public.% has no policy bound to app.tenant_id',
+                tenant_table.relname;
+        END IF;
+
+        IF EXISTS (
+            SELECT 1
+              FROM pg_policy p
+             WHERE p.polrelid = tenant_table.oid
+               AND p.polpermissive
+               AND COALESCE(pg_get_expr(p.polqual, p.polrelid), '') NOT ILIKE '%app.tenant_id%'
+               AND COALESCE(pg_get_expr(p.polwithcheck, p.polrelid), '') NOT ILIKE '%app.tenant_id%'
+        ) THEN
+            RAISE EXCEPTION 'Tenant-scoped table public.% has a permissive policy without tenant context',
                 tenant_table.relname;
         END IF;
 
