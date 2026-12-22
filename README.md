@@ -64,7 +64,7 @@ GitHub repository settings may require enabling **Settings → Pages → Build a
 Copy-Item .env.example .env
 ```
 
-فایل خصوصی `.env` را باز کنید و برای `POSTGRES_PASSWORD` و `AUTHENTICATION_SIGNING_KEY` مقادیر تصادفی و قوی قرار دهید. در نمونه محلی، `ASPNETCORE_ENVIRONMENT=Development` و `VITE_ALLOW_MANUAL_TOKEN=true` تنظیم شده‌اند؛ این دو مقدار فقط برای توسعه محلی هستند. در هر استقرار اشتراکی یا تولیدی، `VITE_ALLOW_MANUAL_TOKEN=false` باشد و ورود فقط از OIDC انجام شود. فایل واقعی `.env` نباید commit شود.
+فایل خصوصی `.env` را باز کنید و برای `POSTGRES_PASSWORD` (نقش مهاجرت/مدیریت پایگاه داده)، `SAMANEH_RUNTIME_PASSWORD` (نقش محدود اجرای API، حداقل ۳۲ نویسه) و `AUTHENTICATION_SIGNING_KEY` مقادیر تصادفی و مستقل قرار دهید. در نمونه محلی، `ASPNETCORE_ENVIRONMENT=Development` و `VITE_ALLOW_MANUAL_TOKEN=true` تنظیم شده‌اند؛ این دو مقدار فقط برای توسعه محلی هستند. در هر استقرار اشتراکی یا تولیدی، `VITE_ALLOW_MANUAL_TOKEN=false` باشد و ورود فقط از OIDC انجام شود. فایل واقعی `.env` نباید commit شود.
 
 سپس اجرا کنید:
 

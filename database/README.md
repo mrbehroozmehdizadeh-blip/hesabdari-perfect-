@@ -5,7 +5,7 @@ The initial schema is in `migrations/0001_financial_core.sql`; company membershi
 ## Safety and execution status
 - This migration set is a design baseline for a NEW development database.
 - It has NOT been applied to Floot or to any production database.
-- All fifteen migrations and the rollback-only invariant suites are executed in CI against a fresh, ephemeral PostgreSQL 18 service database. This validates schema creation but is not a backup/restore rehearsal or a production deployment.
+- All numbered migrations and the rollback-only invariant suites are executed in CI against a fresh, ephemeral PostgreSQL 18 service database. This validates schema creation but is not a backup/restore rehearsal or a production deployment.
 - Do not run it against existing data until a backup, restore rehearsal, schema comparison and explicit migration plan exist.
 
 ## Tenant isolation
@@ -18,7 +18,7 @@ SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000';
 COMMIT;
 ```
 
-Use a non-owner application database role without BYPASSRLS. The table owner and superusers can bypass row-level security unless FORCE ROW LEVEL SECURITY is enabled; production role design and FORCE RLS policy are a required security gate before deployment.
+Migration 0056 now creates the separate non-owner `samaneh_runtime` role for API access, forces row-level security on every tenant-scoped table, verifies that each has a tenant policy, and grants the runtime role CRUD only on tenant tables plus read-only access to the global authorization catalog. The `samaneh_app` role owns migrations and is never used by the API. CI exercises API integration requests with the runtime role and separately verifies cross-tenant read/write denial. Production still requires independently managed secrets, backup/restore rehearsal, provider configuration and deployment-specific privilege review.
 
 ## Important domain boundaries
 - Account tree depth is capped at ten levels. A PostgreSQL trigger validates that each child has an immediate parent exactly one level above and that a posting account cannot be a parent.
