@@ -10,3 +10,10 @@ This makes allocated cheque value traceable to invoice settlement and allows cas
 The forecast uses invoice balances after settlements dated on or before the report date plus any settlement explicitly linked to an instrument allocation and includes the full face value of active received/payable instruments. An instrument allocation creates a matching invoice settlement in the same transaction: the allocated amount therefore leaves the open invoice balance and remains represented once in the instrument cash-flow line. For a partially allocated instrument, the unallocated face value is still treated as a separate instrument exposure; the system does not infer that it should settle the remaining invoice balance.
 
 The projected cash position is shown only when every active bank account has an imported statement dated exactly on the report date. Missing or differently dated statements make the projected position incomplete. Instrument status reflects the latest recorded status at query time; historical status reconstruction and FX conversion are not performed. Non-instrument invoice settlements are treated as already reflected in bank balances; if the related bank statement has not been imported, the forecast may be incomplete.
+
+
+## Reversal of bounced or cancelled instruments
+
+An allocated instrument cannot be marked `BOUNCED` or `CANCELLED` while any allocation remains active. The status endpoint requires a reason and, in one database transaction, inserts one full, immutable reversal record per allocation before changing the instrument status. The database trigger independently blocks direct status changes that bypass this reversal process.
+
+A reversal restores the linked settlement to open invoice exposure and the bounced/cancelled instrument is removed from active treasury cash-flow exposure. Reversal records are tenant-scoped, append-only and auditable. Partial reversals are intentionally not supported in this workflow; a full allocation is reversed as one unit.
