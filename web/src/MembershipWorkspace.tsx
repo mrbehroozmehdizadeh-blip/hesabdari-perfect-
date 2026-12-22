@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 
 type Membership = { userId: string; roleCode: string; roleName: string; isActive: boolean; createdAt: string };
 type Role = { code: string; name: string; description: string };
+type Invitation = { id: string; email: string; roleCode: string; status: "PENDING" | "ACCEPTED" | "REVOKED" | "EXPIRED"; expiresAt: string };
 type ChangeRequest = {
   id: string; targetUserId: string; requestedRoleCode: string; requestedBy: string;
   status: "PENDING" | "APPROVED" | "REJECTED"; reviewedBy: string | null;
@@ -29,6 +30,11 @@ export default function MembershipWorkspace() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("");
+  const [invitationToken, setInvitationToken] = useState("");
+  const [acceptToken, setAcceptToken] = useState("");
 
   const configured = Boolean(companyId.trim() && token.trim());
   const request = useCallback(async (path: string, init: RequestInit = {}) => {
@@ -56,18 +62,20 @@ export default function MembershipWorkspace() {
     if (!configured) return;
     setLoading(true); setError(""); setNotice("");
     try {
-      const [memberRows, roleRows, requestRows] = await Promise.all([
+      const [memberRows, roleRows, requestRows, invitationRows] = await Promise.all([
         request(`${base}/memberships/`),
         request(`${base}/memberships/roles`),
-        request(`${base}/membership-changes/`)
+        request(`${base}/membership-changes/`),
+        request(`${base}/memberships/invitations`)
       ]);
       setMemberships(Array.isArray(memberRows) ? memberRows as Membership[] : []);
       setRoles(Array.isArray(roleRows) ? roleRows as Role[] : []);
       setRequests(Array.isArray(requestRows) ? requestRows as ChangeRequest[] : []);
+      setInvitations(Array.isArray(invitationRows) ? invitationRows as Invitation[] : []);
       setNotice("فهرست عضویت‌ها، نقش‌ها و گردش درخواست‌ها از پایگاه داده دریافت شد.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "دریافت اطلاعات مدیریت دسترسی ناموفق بود.");
-      setMemberships([]); setRoles([]); setRequests([]);
+      setMemberships([]); setRoles([]); setRequests([]); setInvitations([]); setInvitations([]);
     } finally { setLoading(false); }
   }, [base, configured, request]);
 
@@ -111,6 +119,40 @@ export default function MembershipWorkspace() {
     } finally { setSaving(false); }
   }
 
+  async function createInvitation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(""); setNotice(""); setInvitationToken("");
+    try {
+      const result = await request(`${base}/memberships/invitations`, {
+        method: "POST", body: JSON.stringify({ email: inviteEmail.trim(), roleCode: inviteRole })
+      });
+      setInvitationToken(String(result?.token ?? ""));
+      setInviteEmail(""); setInviteRole("");
+      setNotice("دعوت‌نامه ایجاد شد؛ توکن فقط همین یک‌بار نمایش داده می‌شود. آن را از کانال امن ارسال کنید.");
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "ایجاد دعوت‌نامه ناموفق بود."); }
+    finally { setSaving(false); }
+  }
+
+  async function revokeInvitation(item: Invitation) {
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await request(`${base}/memberships/invitations/${item.id}/revoke`, { method: "POST" });
+      setNotice("دعوت‌نامه لغو شد."); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "لغو دعوت‌نامه ناموفق بود."); }
+    finally { setSaving(false); }
+  }
+
+  async function acceptInvitation() {
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await request(`/api/membership-invitations/accept`, {
+        method: "POST", body: JSON.stringify({ token: acceptToken.trim() })
+      });
+      setAcceptToken(""); setNotice("دعوت‌نامه پذیرفته شد و عضویت شرکت ایجاد گردید. برای مشاهده دسترسی‌ها شرکت را انتخاب کنید.");
+    } catch (e) { setError(e instanceof Error ? e.message : "پذیرش دعوت‌نامه ناموفق بود."); }
+    finally { setSaving(false); }
+  }
+
   const pending = requests.filter(item => item.status === "PENDING");
   return <section className="panel membership-workspace">
     <div className="panel-head">
@@ -135,6 +177,46 @@ export default function MembershipWorkspace() {
       <div><strong>{memberships.length.toLocaleString("fa-IR")}</strong><span>عضویت ثبت‌شده</span></div>
       <div><strong>{memberships.filter(x => x.isActive).length.toLocaleString("fa-IR")}</strong><span>عضویت فعال</span></div>
       <div><strong>{pending.length.toLocaleString("fa-IR")}</strong><span>درخواست در انتظار</span></div>
+    </div>
+
+    <div className="membership-section">
+      <div className="panel-head"><div><h3>دعوت کاربر جدید به شرکت</h3><p>دعوت هفت‌روزه با ایمیل تأییدشده؛ نقش مدیر کل از این مسیر قابل واگذاری نیست.</p></div></div>
+      <form className="membership-form" onSubmit={createInvitation}>
+        <label>ایمیل کاربر
+          <input type="email" required maxLength={320} value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} placeholder="user@example.com" dir="ltr" />
+        </label>
+        <label>نقش عضویت
+          <select required value={inviteRole} onChange={e => setInviteRole(e.target.value)}>
+            <option value="">انتخاب نقش</option>
+            {roles.map(role => <option key={role.code} value={role.code}>{role.name} ({role.code})</option>)}
+          </select>
+        </label>
+        <button className="primary-action" type="submit" disabled={!configured || saving || !inviteRole}>ایجاد دعوت‌نامه</button>
+      </form>
+      {invitationToken && <div className="workspace-alert success">
+        توکن یک‌بارمصرف؛ فقط به ایمیل تأییدشده گیرنده ارسال شود و در گزارش یا فضای ذخیره‌سازی عمومی قرار نگیرد.
+        <p className="code" dir="ltr">{invitationToken}</p>
+      </div>}
+      <div className="table-wrap">
+        <table><thead><tr><th>ایمیل</th><th>نقش</th><th>وضعیت</th><th>انقضا</th><th>عملیات</th></tr></thead>
+          <tbody>{invitations.map(item => <tr key={item.id}>
+            <td dir="ltr">{item.email}</td><td>{item.roleCode}</td><td>{item.status}</td>
+            <td>{new Date(item.expiresAt).toLocaleDateString("fa-IR")}</td>
+            <td>{item.status === "PENDING" && <button type="button" className="secondary-action" disabled={saving} onClick={() => void revokeInvitation(item)}>لغو</button>}</td>
+          </tr>)}
+          {!invitations.length && <tr><td colSpan={5} className="empty-row">دعوت‌نامه‌ای برای نمایش وجود ندارد.</td></tr>}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div className="membership-section">
+      <div className="panel-head"><div><h3>پذیرش دعوت‌نامه</h3><p>پس از ورود با حساب دارای ایمیل تأییدشده، توکن دریافتی را وارد کنید.</p></div></div>
+      <div className="membership-form">
+        <label className="wide-field">توکن دعوت‌نامه
+          <input value={acceptToken} onChange={e => setAcceptToken(e.target.value)} maxLength={64} placeholder="توکن ۶۴ نویسه‌ای" dir="ltr" />
+        </label>
+        <button type="button" className="primary-action" disabled={!token || saving || acceptToken.trim().length !== 64} onClick={() => void acceptInvitation()}>پذیرش دعوت‌نامه</button>
+      </div>
     </div>
 
     <div className="membership-section">
