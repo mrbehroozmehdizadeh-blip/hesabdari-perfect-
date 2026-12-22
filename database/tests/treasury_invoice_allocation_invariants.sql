@@ -25,6 +25,20 @@ BEGIN
   WHERE tenant_id=t AND company_id=c AND instrument_id=ins;
  IF accepted_count<>1 THEN RAISE EXCEPTION 'Valid allocation was not persisted'; END IF;
 
+ -- The invoice settlement reduces open receivables, while the full cheque remains a cash-flow item.
+ SELECT i.grand_total-coalesce(sum(s.amount),0) INTO invoice_balance
+  FROM invoice_documents i LEFT JOIN invoice_settlements s
+   ON s.tenant_id=i.tenant_id AND s.company_id=i.company_id AND s.invoice_id=i.id
+      AND s.settlement_date<=CURRENT_DATE
+  WHERE i.tenant_id=t AND i.company_id=c AND i.id=inv
+  GROUP BY i.id;
+ SELECT amount INTO instrument_face FROM treasury_instruments
+  WHERE tenant_id=t AND company_id=c AND id=ins;
+ expected_inflow:=invoice_balance+instrument_face;
+ IF invoice_balance<>400 OR instrument_face<>500 OR expected_inflow<>900 THEN
+  RAISE EXCEPTION 'Cash forecast must count the open invoice balance plus the full linked instrument exactly once';
+ END IF;
+
  -- A second allocation that would exceed the instrument face value must fail.
  BEGIN
   INSERT INTO treasury_instrument_invoice_allocations(tenant_id,company_id,instrument_id,invoice_id,settlement_id,amount,created_by)
