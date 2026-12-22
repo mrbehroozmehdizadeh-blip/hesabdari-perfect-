@@ -51,6 +51,7 @@ jobs:
             echo "Applying $migration to account API test database"
             psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -v runtime_password="$SAMANEH_RUNTIME_PASSWORD" -f "$migration"
           done
+          psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f database/tests/runtime_role_security_invariants.sql
       - name: Test
         env:
           SAMANEH_ACCOUNT_TEST_CONNECTION: Host=localhost;Port=5432;Database=samaneh_api_test;Username=samaneh_ci;Password=ci-test-password
