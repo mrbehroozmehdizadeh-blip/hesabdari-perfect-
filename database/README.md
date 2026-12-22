@@ -18,7 +18,7 @@ SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000';
 COMMIT;
 ```
 
-Migration 0056 now creates the separate non-owner `samaneh_runtime` role for API access, forces row-level security on every tenant-scoped table, verifies that each has a tenant policy, and grants the runtime role CRUD only on tenant tables plus read-only access to the global authorization catalog. The `samaneh_migrator` role owns migrations and is never used by the API. CI exercises API integration requests with the runtime role and separately verifies cross-tenant read/write denial. Production still requires independently managed secrets, backup/restore rehearsal, provider configuration and deployment-specific privilege review.
+Migration 0056 now creates the separate non-owner `samaneh_runtime` role for API access, forces row-level security on every tenant-scoped table, verifies that each has a tenant policy, and grants the runtime role CRUD only on tenant tables plus read-only access to the global authorization catalog. The `samaneh_app` role owns migrations and is never used by the API. CI exercises API integration requests with the runtime role and separately verifies cross-tenant read/write denial. Production still requires independently managed secrets, backup/restore rehearsal, provider configuration and deployment-specific privilege review.
 
 ## Important domain boundaries
 - Account tree depth is capped at ten levels. A PostgreSQL trigger validates that each child has an immediate parent exactly one level above and that a posting account cannot be a parent.
