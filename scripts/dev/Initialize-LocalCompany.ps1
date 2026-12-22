@@ -33,7 +33,7 @@ if ([string]::IsNullOrWhiteSpace($signingKey) -or $signingKey -like "replace-wit
 if ([string]::IsNullOrWhiteSpace($settings["POSTGRES_PASSWORD"]) -or $settings["POSTGRES_PASSWORD"] -like "replace-with-*") {
     throw "POSTGRES_PASSWORD در .env تنظیم نشده است."
 }
-if ([string]::IsNullOrWhiteSpace($settings["SAMANEH_RUNTIME_PASSWORD"]) -or $settings["SAMANEH_RUNTIME_PASSWORD"] -like "replace-with-*") {
+if ([string]::IsNullOrWhiteSpace($settings["SAMANEH_RUNTIME_PASSWORD"]) -or $settings["SAMANEH_RUNTIME_PASSWORD"] -like "replace-with-*" -or [System.Text.Encoding]::UTF8.GetByteCount($settings["SAMANEH_RUNTIME_PASSWORD"]) -lt 32) {
     throw "SAMANEH_RUNTIME_PASSWORD در .env تنظیم نشده است."
 }
 
