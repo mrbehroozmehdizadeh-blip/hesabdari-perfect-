@@ -110,15 +110,40 @@ public static class BusinessPartnerTreasuryEndpoints
   });
   treasury.MapPatch("/{instrumentId:guid}/status",async Task<IResult>(Guid companyId,Guid instrumentId,SetInstrumentStatus input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
    if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
-   var next=Normalize(input.Status);if(next is null||!new[]{"DEPOSITED","CLEARED","PAID","BOUNCED","CANCELLED"}.Contains(next))return Results.ValidationProblem(new Dictionary<string,string[]>{{"status",["وضعیت مقصد معتبر نیست."]}});
+   var next=Normalize(input.Status);var reason=input.Reason?.Trim();
+   if(next is null||!new[]{"DEPOSITED","CLEARED","PAID","BOUNCED","CANCELLED"}.Contains(next))
+    return Results.ValidationProblem(new Dictionary<string,string[]>{{"status",["وضعیت مقصد معتبر نیست."]}});
+   if((reason?.Length ?? 0)>500||((next is "BOUNCED" or "CANCELLED")&&string.IsNullOrWhiteSpace(reason)))
+    return Results.ValidationProblem(new Dictionary<string,string[]>{{"reason",["برای برگشت یا ابطال چک، دلیل حداکثر ۵۰۰ نویسه‌ای الزامی است."]}});
    await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
    if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"TREASURY_MANAGE",ct))return Results.Forbid();
    await using var cmd=new NpgsqlCommand("UPDATE treasury_instruments SET instrument_status=@status WHERE tenant_id=@t AND company_id=@c AND id=@id RETURNING instrument_type,instrument_number",c,tx);
    cmd.Parameters.AddWithValue("status",next);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",instrumentId);
-   try{await using var r=await cmd.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();var type=r.GetString(0);var number=r.GetString(1);await r.CloseAsync();
-    await Audit(c,tx,tenant,companyId,actor,"TREASURY_INSTRUMENT_STATUS_CHANGED","TREASURY_INSTRUMENT",instrumentId,new{status=next},ct);
+   try{
+    if(next is "BOUNCED" or "CANCELLED")
+    {
+     await using var reverse=new NpgsqlCommand("""
+      INSERT INTO treasury_instrument_invoice_allocation_reversals
+       (tenant_id,company_id,allocation_id,amount,reason,created_by)
+      SELECT a.tenant_id,a.company_id,a.id,a.amount,@reason,@actor
+        FROM treasury_instrument_invoice_allocations a
+        LEFT JOIN treasury_instrument_invoice_allocation_reversals r
+          ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
+       WHERE a.tenant_id=@t AND a.company_id=@c AND a.instrument_id=@id AND r.id IS NULL
+      """,c,tx);
+     reverse.Parameters.AddWithValue("reason",reason!);reverse.Parameters.AddWithValue("actor",actor);
+     reverse.Parameters.AddWithValue("t",tenant);reverse.Parameters.AddWithValue("c",companyId);reverse.Parameters.AddWithValue("id",instrumentId);
+     await reverse.ExecuteNonQueryAsync(ct);
+    }
+    await using var r=await cmd.ExecuteReaderAsync(ct);
+    if(!await r.ReadAsync(ct))return Results.NotFound();
+    var type=r.GetString(0);var number=r.GetString(1);await r.CloseAsync();
+    await Audit(c,tx,tenant,companyId,actor,"TREASURY_INSTRUMENT_STATUS_CHANGED","TREASURY_INSTRUMENT",instrumentId,
+      new{status=next,reason=reason??""},ct);
     await tx.CommitAsync(ct);return Results.Ok(new{id=instrumentId,type,number,status=next});
-   }catch(PostgresException ex)when(ex.SqlState==PostgresErrorCodes.RaiseException){return Results.Conflict(new{error="تغییر وضعیت مجاز نیست یا اطلاعات اصلی سند قابل تغییر نیست."});}
+   }catch(PostgresException ex)when(ex.SqlState==PostgresErrorCodes.RaiseException){
+    return Results.Conflict(new{error="تغییر وضعیت مجاز نیست؛ تخصیص‌های فاکتور باید با دلیل معکوس شوند و گردش وضعیت معتبر باشد."});
+   }
   });
 
   var due=app.MapGroup("/api/companies/{companyId:guid}/treasury/due-dates").RequireAuthorization();
@@ -154,4 +179,4 @@ public static class BusinessPartnerTreasuryEndpoints
 public sealed record CreateBusinessPartner(string? Code,string? Name,string? Type,string? NationalId,string? EconomicCode,string? Phone,string? Email,string? Address);
 public sealed record SetActive(bool IsActive);
 public sealed record CreateTreasuryInstrument(string? Type,Guid PartnerId,string? Number,string? BankName,string? AccountNumberMasked,DateOnly IssueDate,DateOnly DueDate,string? Amount,string? CurrencyCode,string? Description);
-public sealed record SetInstrumentStatus(string? Status);
+public sealed record SetInstrumentStatus(string? Status,string? Reason);

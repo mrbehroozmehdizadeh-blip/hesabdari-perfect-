@@ -70,10 +70,14 @@ BEGIN
 
         EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tenant_table.relname);
         EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', tenant_table.relname);
-        EXECUTE format(
-            'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO samaneh_runtime',
-            tenant_table.relname
-        );
+        IF tenant_table.relname='audit_events' THEN
+            EXECUTE 'GRANT SELECT, INSERT ON TABLE public.audit_events TO samaneh_runtime';
+        ELSE
+            EXECUTE format(
+                'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.%I TO samaneh_runtime',
+                tenant_table.relname
+            );
+        END IF;
     END LOOP;
 END $$;
 

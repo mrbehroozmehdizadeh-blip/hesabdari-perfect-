@@ -33,3 +33,5 @@ psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
 
 psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
   -f /tests/runtime_role_security_invariants.sql
+psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
+  -f /tests/treasury_invoice_allocation_invariants.sql
