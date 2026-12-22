@@ -192,6 +192,27 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CashFlowForecast_ReturnsStructuredNetScheduleForNewCompany()
+    {
+        if (_client is null)
+            return;
+
+        var asOf = DateOnly.FromDateTime(DateTime.UtcNow);
+        using var response = await _client.GetAsync(
+            $"/api/companies/{_companyId}/cash-flow-forecast?asOf={asOf:yyyy-MM-dd}&horizonDays=30");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        var root = document.RootElement;
+        Assert.Equal("INSTRUMENT_STATUS_CURRENT_AT_QUERY_TIME", root.GetProperty("statusBasis").GetString());
+        Assert.Empty(root.GetProperty("actualBankBalances").EnumerateArray());
+        Assert.Empty(root.GetProperty("invoiceExposure").EnumerateArray());
+        Assert.Empty(root.GetProperty("treasuryInstrumentExposure").EnumerateArray());
+        Assert.Empty(root.GetProperty("netCashForecast").EnumerateArray());
+        Assert.Empty(root.GetProperty("projectedCashPosition").EnumerateArray());
+    }
+
+    [Fact]
     public async Task AccountApi_SupportsReadCreateUpdateAndGuardedDeleteAgainstPostgres()
     {
         if (_client is null)
