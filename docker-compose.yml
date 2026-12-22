@@ -5,14 +5,14 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: samaneh
-      POSTGRES_USER: samaneh_app
+      POSTGRES_USER: samaneh_migrator
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your private .env file}
     ports:
       - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - samaneh_postgres_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U samaneh_app -d samaneh"]
+      test: ["CMD-SHELL", "pg_isready -U samaneh_migrator -d samaneh"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -24,19 +24,20 @@ services:
         condition: service_healthy
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your private .env file}
+      SAMANEH_RUNTIME_PASSWORD: ${SAMANEH_RUNTIME_PASSWORD:?Set SAMANEH_RUNTIME_PASSWORD in your private .env file}
     volumes:
       - ./database/migrations:/migrations:ro
     entrypoint: ["/bin/sh", "-c"]
     command: >-
       set -eu;
-      psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())";
+      psql -h postgres -U samaneh_migrator -d samaneh -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())";
       for migration in /migrations/*.sql; do
         version=$(basename "$$migration");
-        applied=$(psql -h postgres -U samaneh_app -d samaneh -tAc "SELECT 1 FROM public.schema_migrations WHERE version='$$version'");
+        applied=$(psql -h postgres -U samaneh_migrator -d samaneh -tAc "SELECT 1 FROM public.schema_migrations WHERE version='$$version'");
         if [ "$$applied" = "1" ]; then echo "Skipping already applied $$version"; continue; fi;
         echo "Applying $$version";
-        psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 -f "$$migration";
-        psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 -c "INSERT INTO public.schema_migrations(version) VALUES ('$$version')";
+        psql -h postgres -U samaneh_migrator -d samaneh -v ON_ERROR_STOP=1 -v runtime_password="$SAMANEH_RUNTIME_PASSWORD" -f "$migration";
+        psql -h postgres -U samaneh_migrator -d samaneh -v ON_ERROR_STOP=1 -c "INSERT INTO public.schema_migrations(version) VALUES ('$$version')";
       done
 
   api:
@@ -49,7 +50,7 @@ services:
         condition: service_completed_successfully
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
-      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=samaneh;Username=samaneh_app;Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=samaneh;Username=samaneh_runtime;Password=${SAMANEH_RUNTIME_PASSWORD:?Set SAMANEH_RUNTIME_PASSWORD in your private .env file}
       Authentication__SigningKey: ${AUTHENTICATION_SIGNING_KEY:-}
       Authentication__Issuer: ${AUTHENTICATION_ISSUER:-samaneh-local}
       Authentication__Authority: ${OIDC_AUTHORITY:-}
