@@ -1,6 +1,6 @@
 -- Rollback-only checks for valid allocations, face-value limits and matching references.
 BEGIN;
-DO $$
+DO $body$
 DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
  inv uuid:=gen_random_uuid(); ins uuid:=gen_random_uuid(); sid1 uuid:=gen_random_uuid(); sid2 uuid:=gen_random_uuid();
@@ -104,5 +104,5 @@ BEGIN
   blocked:=true;
  END;
  IF NOT blocked THEN RAISE EXCEPTION 'Allocation reversal record was mutable'; END IF;
-END $;
+END $body$;
 ROLLBACK;
