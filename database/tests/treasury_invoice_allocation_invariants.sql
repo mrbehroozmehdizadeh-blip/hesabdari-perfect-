@@ -5,6 +5,7 @@ DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); p uuid:=gen_random_uuid();
  inv uuid:=gen_random_uuid(); ins uuid:=gen_random_uuid(); sid1 uuid:=gen_random_uuid(); sid2 uuid:=gen_random_uuid();
  accepted_count integer;
+ invoice_balance numeric(28,8); instrument_face numeric(28,8); expected_inflow numeric(28,8);
 BEGIN
  INSERT INTO tenants(tenant_code,display_name) VALUES('ALLOC-'||replace(t::text,'-',''),'Allocation test') RETURNING id INTO t;
  INSERT INTO companies(id,tenant_id,company_code,legal_name,functional_currency)
