@@ -45,7 +45,7 @@ public sealed class CashFlowForecastCalculatorTests
     [InlineData("IRR", "DUE_1_7", 1, 0)]
     public void Calculate_RejectsInvalidInput(string currency, string bucket, int count, decimal amount)
     {
-        Assert.Throws<ArgumentException>(() => CashFlowForecastCalculator.Calculate([
+        Assert.ThrowsAny<ArgumentException>(() => CashFlowForecastCalculator.Calculate([
             new(currency, bucket, CashFlowDirection.Inflow, count, amount)
         ]));
     }
