@@ -121,3 +121,9 @@ Never set both `OIDC_AUTHORITY` and `AUTHENTICATION_SIGNING_KEY`; the API reject
 The React shell keeps the public, sample-only overview available but does not mount any operational workspace unless the shared authentication context reports an authenticated session. The gate covers every module route selected from the navigation, including modules whose APIs independently enforce authorization. It is a user-interface safeguard only; server-side JWT validation, tenant membership and permission checks remain authoritative.
 
 The development-only manual-token setter now independently checks the build-time `VITE_ALLOW_MANUAL_TOKEN` flag. Hiding the input is not the sole control: a direct call to the context setter is ignored when the flag is false. Production builds must keep this flag false and use OIDC.
+
+## Browser inactivity timeout (batch 17)
+
+For an authenticated OIDC browser session, the SPA enforces a 15-minute inactivity timeout. Pointer, keyboard and touch activity reset the inactivity clock. When a background tab becomes visible again, the elapsed time is checked so browser timer throttling cannot silently extend the local session. On timeout, the SPA removes the in-memory OIDC user and access token and returns the UI to the anonymous state, requiring interactive sign-in before operational workspaces can be mounted again.
+
+This is a local browser-session control, not server-side token revocation: an already-issued bearer token may remain cryptographically valid until its exp time. API authorization, short access-token lifetimes and provider-side session controls remain necessary. The timeout does not apply to the explicitly development-only manual-token path. Automatic silent renewal remains disabled; no refresh token is stored by this change.

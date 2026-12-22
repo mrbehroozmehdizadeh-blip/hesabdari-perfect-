@@ -22,6 +22,7 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 let redirectCallback: Promise<User> | null = null;
+const OIDC_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 
 function createManager(): UserManager | null {
   const authority = import.meta.env.VITE_OIDC_AUTHORITY?.trim();
@@ -108,6 +109,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       manager.events.removeAccessTokenExpired(unloaded);
     };
   }, [manager]);
+
+  useEffect(() => {
+    if (!manager || status !== "authenticated" || !user) return;
+    let active = true;
+    let lastActivityAt = Date.now();
+    let expiryTimer = 0;
+
+    const expireForInactivity = async () => {
+      if (!active) return;
+      setError("به‌دلیل ۱۵ دقیقه عدم فعالیت، نشست محلی پایان یافت؛ برای ادامه دوباره وارد شوید.");
+      try { await manager.removeUser(); } catch { /* local state is still cleared below */ }
+      if (!active) return;
+      setUser(null);
+      setStatus("anonymous");
+    };
+
+    const scheduleExpiry = () => {
+      window.clearTimeout(expiryTimer);
+      const remaining = OIDC_IDLE_TIMEOUT_MS - (Date.now() - lastActivityAt);
+      if (remaining <= 0) {
+        void expireForInactivity();
+        return;
+      }
+      expiryTimer = window.setTimeout(() => { void expireForInactivity(); }, remaining);
+    };
+
+    const onActivity = () => {
+      lastActivityAt = Date.now();
+      scheduleExpiry();
+    };
+    const onPointerMove = () => {
+      if (Date.now() - lastActivityAt >= 1000) onActivity();
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) scheduleExpiry();
+    };
+
+    window.addEventListener("pointerdown", onActivity, { passive: true });
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("keydown", onActivity);
+    window.addEventListener("touchstart", onActivity, { passive: true });
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    scheduleExpiry();
+
+    return () => {
+      active = false;
+      window.clearTimeout(expiryTimer);
+      window.removeEventListener("pointerdown", onActivity);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("keydown", onActivity);
+      window.removeEventListener("touchstart", onActivity);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [manager, status, user]);
 
   const manualTokenAllowed = import.meta.env.VITE_ALLOW_MANUAL_TOKEN === "true";
 
