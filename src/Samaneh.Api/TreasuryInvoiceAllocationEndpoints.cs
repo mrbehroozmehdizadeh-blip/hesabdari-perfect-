@@ -55,14 +55,17 @@ public static class TreasuryInvoiceAllocationEndpoints
   await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
   if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct))return Results.Forbid();
   await using var cmd=new NpgsqlCommand("""
-   SELECT a.id,a.instrument_id,x.instrument_number,x.instrument_type,a.settlement_id,a.amount::text,a.created_at
+   SELECT a.id,a.instrument_id,x.instrument_number,x.instrument_type,a.settlement_id,a.amount::text,a.created_at,
+          r.created_at,r.reason
     FROM treasury_instrument_invoice_allocations a
     JOIN treasury_instruments x ON x.tenant_id=a.tenant_id AND x.company_id=a.company_id AND x.id=a.instrument_id
+    LEFT JOIN treasury_instrument_invoice_allocation_reversals r
+      ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
    WHERE a.tenant_id=@t AND a.company_id=@c AND a.invoice_id=@invoice ORDER BY a.created_at,a.id
    """,c,tx);
   cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("invoice",invoiceId);
   var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))while(await r.ReadAsync(ct))
-   rows.Add(new{id=r.GetGuid(0),instrumentId=r.GetGuid(1),instrumentNumber=r.GetString(2),instrumentType=r.GetString(3),settlementId=r.GetGuid(4),amount=r.GetString(5),createdAt=r.GetDateTime(6)});
+   rows.Add(new{id=r.GetGuid(0),instrumentId=r.GetGuid(1),instrumentNumber=r.GetString(2),instrumentType=r.GetString(3),settlementId=r.GetGuid(4),amount=r.GetString(5),createdAt=r.GetDateTime(6),reversedAt=r.IsDBNull(7)?(DateTime?)null:r.GetDateTime(7),reversalReason=r.IsDBNull(8)?null:r.GetString(8)});
   await tx.CommitAsync(ct);return Results.Ok(rows);
  }
  private static bool Identity(ClaimsPrincipal p,out Guid tenant,out Guid actor){tenant=Guid.Empty;actor=Guid.Empty;return Guid.TryParse(p.FindFirst("tenant_id")?.Value,out tenant)&&Guid.TryParse(p.FindFirst("sub")?.Value??p.FindFirst(ClaimTypes.NameIdentifier)?.Value,out actor);}
