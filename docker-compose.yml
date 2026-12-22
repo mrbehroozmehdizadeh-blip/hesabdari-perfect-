@@ -29,6 +29,7 @@ services:
       - ./database/migrations:/migrations:ro
       - ./database/tests:/tests:ro
       - ./scripts/db/migrate.sh:/scripts/migrate.sh:ro
+      - ./scripts/db/rotate-runtime-password.sql:/scripts/rotate-runtime-password.sql:ro
     entrypoint: ["/bin/sh", "/scripts/migrate.sh"]
 
 
