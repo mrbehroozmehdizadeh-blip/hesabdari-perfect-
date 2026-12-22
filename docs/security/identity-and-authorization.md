@@ -137,3 +137,14 @@ The 15-minute inactivity calculation is isolated in a deterministic helper and c
 ### API identity and membership integration tests (batch 18)
 
 The PostgreSQL-backed account API integration suite now explicitly verifies that requests carrying a correctly signed token are still rejected when either required identity claim (`tenant_id` or `sub`) is absent, that an expired access token receives HTTP 401, and that an inactive company membership receives HTTP 403 even when its stored role is `FINANCE_ADMIN`. These complement the existing cross-tenant isolation and read-only role tests. The tests execute only when `SAMANEH_ACCOUNT_TEST_CONNECTION` points to the dedicated migrated integration database; otherwise the database-backed cases are skipped by the fixture.
+
+
+## Secure company invitations (batch 19)
+
+Migration 0055 and `MembershipInvitationEndpoints` add company-scoped invitation creation, listing, revocation and acceptance. Creation requires `MEMBERSHIPS_REQUEST`, a normalized email and an active non-administrator role. Invitations expire after seven days; only one unused invitation per email/company is permitted. The creator may revoke an outstanding invitation; membership readers can inspect status without seeing any secret.
+
+A cryptographically random 256-bit token is returned once to the authorized creator; only its SHA-256 digest is stored. Acceptance requires a validated tenant/subject identity, an `email` claim and `email_verified=true`; the normalized email must match. Acceptance locks and consumes the invitation and creates membership in one transaction. Existing memberships are never overwritten or reactivated. The `FINANCE_ADMIN` role is prohibited in API validation and a database constraint. Creation, revocation and acceptance write audit events in the same transaction. The invitation table has tenant row-level security.
+
+Routes: `POST /api/companies/{companyId}/memberships/invitations` (create), `GET` on the same path (list), `POST /{id}/revoke` (creator revokes), and authenticated `POST /api/membership-invitations/accept` with `{ "token": "..." }` (accept).
+
+Email delivery is not configured in this repository. The token must be delivered through an approved mail channel and must not be logged or persisted in browser storage. Production still requires a trusted mail provider, verified-email claim mapping, least-privilege database grants/FORCE RLS, and end-to-end identity-provider tests. This is the API/database lifecycle foundation, not a claim that mail delivery or complete production identity provisioning is finished.
