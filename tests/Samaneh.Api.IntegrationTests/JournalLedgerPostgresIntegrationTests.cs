@@ -22,6 +22,7 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
     private const string Issuer = "samaneh-journal-ledger-integration-tests";
     private const string Audience = "samaneh-journal-ledger-api";
     private readonly string? _connectionString = Environment.GetEnvironmentVariable("SAMANEH_ACCOUNT_TEST_CONNECTION");
+    private readonly string? _runtimeConnectionString = Environment.GetEnvironmentVariable("SAMANEH_ACCOUNT_TEST_RUNTIME_CONNECTION");
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly Guid _companyId = Guid.NewGuid();
     private readonly Guid _accountantId = Guid.NewGuid();
@@ -112,7 +113,7 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
 
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("ConnectionStrings:Postgres", _connectionString);
+            builder.UseSetting("ConnectionStrings:Postgres", _runtimeConnectionString ?? _connectionString);
             builder.UseSetting("Authentication:SigningKey", SigningKey);
             builder.UseSetting("Authentication:Issuer", Issuer);
             builder.UseSetting("Authentication:Audience", Audience);
