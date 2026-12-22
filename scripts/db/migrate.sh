@@ -29,7 +29,7 @@ done
 # Allow controlled secret rotation even when the schema migration is already applied.
 psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
   -v runtime_password="$SAMANEH_RUNTIME_PASSWORD" \
-  -c "ALTER ROLE samaneh_runtime PASSWORD :'runtime_password'"
+  -f /scripts/rotate-runtime-password.sql
 
 psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
   -f /tests/runtime_role_security_invariants.sql
