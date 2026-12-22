@@ -73,7 +73,7 @@ BEGIN
         ) THEN
             RAISE EXCEPTION 'Tenant table public.% has a permissive policy without tenant context',tenant_table.relname;
         END IF;
-        IF tenant_table.relname IN ('audit_events','treasury_instrument_invoice_allocation_reversals','inventory_movement_tracking','production_quality_inspections','equipment_maintenance_events') THEN
+        IF tenant_table.relname IN ('audit_events','treasury_instrument_invoice_allocation_reversals','inventory_movement_tracking','production_quality_inspections','equipment_maintenance_events','exchange_rate_quotes','fx_exposure_snapshots') THEN
             IF NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'SELECT')
                OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'INSERT')
                OR has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'UPDATE')
