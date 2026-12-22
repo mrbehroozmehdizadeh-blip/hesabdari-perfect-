@@ -152,7 +152,7 @@ Email delivery is not configured in this repository. The token must be delivered
 
 ## Runtime database role and forced tenant isolation (batch 21)
 
-Migration 0056 creates a separate `samaneh_runtime` login with `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOINHERIT` and `NOBYPASSRLS`. The API connects only with this role. The PostgreSQL bootstrap/migration account is `samaneh_migrator`; it owns schema changes and is never used by the API container.
+Migration 0056 creates a separate `samaneh_runtime` login with `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOINHERIT` and `NOBYPASSRLS`. The API connects only with this role. The PostgreSQL bootstrap/migration account is `samaneh_app`; it owns schema changes and is never used by the API container.
 
 Every public table containing `tenant_id` is required to have an existing tenant policy; migration 0056 fails closed if one is missing, then enables and forces row-level security and grants the runtime role only CRUD on those tenant tables. The runtime role receives read-only access to the global authorization catalog. It does not receive access to the migration ledger. The migration test verifies role attributes, schema restrictions, tenant-table policy coverage and an actual cross-tenant read/write denial while operating as `samaneh_runtime`.
 
