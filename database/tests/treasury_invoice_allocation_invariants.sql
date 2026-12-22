@@ -15,7 +15,7 @@ BEGIN
  INSERT INTO invoice_documents(id,tenant_id,company_id,partner_id,invoice_type,invoice_number,invoice_date,due_date,currency_code,subtotal,discount_total,tax_total,grand_total,created_by)
  VALUES(inv,t,c,p,'SALE','A-001',CURRENT_DATE,CURRENT_DATE+10,'IRR',1000,0,0,1000,gen_random_uuid());
  INSERT INTO invoice_settlements(id,tenant_id,company_id,invoice_id,settlement_date,amount,created_by)
- VALUES(sid1,t,c,inv,CURRENT_DATE,400,gen_random_uuid()),(sid2,t,c,inv,CURRENT_DATE,200,gen_random_uuid());
+ VALUES(sid1,t,c,inv,CURRENT_DATE+5,400,gen_random_uuid()),(sid2,t,c,inv,CURRENT_DATE,200,gen_random_uuid());
  INSERT INTO treasury_instruments(id,tenant_id,company_id,partner_id,instrument_type,instrument_number,bank_name,issue_date,due_date,amount,currency_code,instrument_status,created_by)
  VALUES(ins,t,c,p,'RECEIVED','CHQ-'||substr(replace(ins::text,'-',''),1,8),'Test Bank',CURRENT_DATE,CURRENT_DATE+5,500,'IRR','RECEIVED',gen_random_uuid());
 
@@ -30,7 +30,10 @@ BEGIN
  SELECT i.grand_total-coalesce(sum(s.amount),0) INTO invoice_balance
   FROM invoice_documents i LEFT JOIN invoice_settlements s
    ON s.tenant_id=i.tenant_id AND s.company_id=i.company_id AND s.invoice_id=i.id
-      AND s.settlement_date<=CURRENT_DATE
+      AND (s.settlement_date<=CURRENT_DATE OR EXISTS (
+          SELECT 1 FROM treasury_instrument_invoice_allocations a
+           WHERE a.tenant_id=s.tenant_id AND a.company_id=s.company_id AND a.settlement_id=s.id
+      ))
   WHERE i.tenant_id=t AND i.company_id=c AND i.id=inv
   GROUP BY i.id;
  SELECT amount INTO instrument_face FROM treasury_instruments
