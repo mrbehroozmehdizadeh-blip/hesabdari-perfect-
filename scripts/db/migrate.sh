@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+
+: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+: "${SAMANEH_RUNTIME_PASSWORD:?SAMANEH_RUNTIME_PASSWORD is required}"
+
+psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
+  -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
+
+for migration in /migrations/*.sql; do
+  version=$(basename "$migration")
+  applied=$(psql -h postgres -U samaneh_app -d samaneh -tAc \
+    "SELECT 1 FROM public.schema_migrations WHERE version='$version'")
+  if [ "$applied" = "1" ]; then
+    echo "Skipping already applied $version"
+    continue
+  fi
+  echo "Applying $version"
+  psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
+    -v runtime_password="$SAMANEH_RUNTIME_PASSWORD" -f "$migration"
+  psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
+    -c "INSERT INTO public.schema_migrations(version) VALUES ('$version')"
+done
+
+# Allow controlled secret rotation even when the schema migration is already applied.
+psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
+  -v runtime_password="$SAMANEH_RUNTIME_PASSWORD" \
+  -c "ALTER ROLE samaneh_runtime PASSWORD :'runtime_password'"
+
+psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
+  -f /tests/runtime_role_security_invariants.sql
