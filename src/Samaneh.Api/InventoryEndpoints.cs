@@ -25,6 +25,56 @@ public static class InventoryEndpoints
   await using var cmd=new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,true)",c,tx);
   cmd.Parameters.AddWithValue("tenant",tenant.ToString());await cmd.ExecuteNonQueryAsync(ct);
  }
+
+ private static async Task<IResult> CreateLot(Guid companyId,Guid itemId,InventoryLotInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  var code=input.LotCode?.Trim();var supplier=input.SupplierLotCode?.Trim()??"";
+  if(string.IsNullOrWhiteSpace(code)||code.Length>80||supplier.Length>80||(input.ExpiresOn.HasValue&&input.ManufacturedOn.HasValue&&input.ExpiresOn<input.ManufacturedOn))
+   return Results.BadRequest(new{error="کد بچ و تاریخ‌های تولید/انقضا معتبر نیستند."});
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_MANAGE",ct))return Results.Forbid();
+  await using(var check=new NpgsqlCommand("SELECT tracking_mode FROM inventory_items WHERE tenant_id=@t AND company_id=@c AND id=@item AND is_active FOR KEY SHARE",c,tx)){check.Parameters.AddWithValue("t",tenant);check.Parameters.AddWithValue("c",companyId);check.Parameters.AddWithValue("item",itemId);if(await check.ExecuteScalarAsync(ct) as string!="LOT")return Results.BadRequest(new{error="کالا یافت نشد یا ردیابی آن از نوع بچ نیست."});}
+  var id=Guid.NewGuid();try{await using var q=new NpgsqlCommand("INSERT INTO inventory_lots(id,tenant_id,company_id,item_id,lot_code,manufactured_on,expires_on,supplier_lot_code,created_by) VALUES(@id,@t,@c,@item,@code,@manufactured,@expires,@supplier,@actor)",c,tx);q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("item",itemId);q.Parameters.AddWithValue("code",code!);q.Parameters.AddWithValue("manufactured",(object?)input.ManufacturedOn??DBNull.Value);q.Parameters.AddWithValue("expires",(object?)input.ExpiresOn??DBNull.Value);q.Parameters.AddWithValue("supplier",supplier);q.Parameters.AddWithValue("actor",actor);await q.ExecuteNonQueryAsync(ct);}catch(PostgresException e)when(e.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="کد بچ برای این کالا تکراری است."});}
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_LOT_CREATED","INVENTORY_LOT",id,new{itemId,code,input.ManufacturedOn,input.ExpiresOn,supplier},ct);await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/inventory/items/{itemId}/lots/{id}",new{id,itemId,lotCode=code});
+ }
+ private static async Task<IResult> CreateSerial(Guid companyId,Guid itemId,InventorySerialInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  var serial=input.SerialNumber?.Trim();var manufacturer=input.ManufacturerSerial?.Trim()??"";
+  if(string.IsNullOrWhiteSpace(serial)||serial.Length>120||manufacturer.Length>120)return Results.BadRequest(new{error="شماره سریال معتبر نیست."});
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_MANAGE",ct))return Results.Forbid();
+  await using(var check=new NpgsqlCommand("SELECT tracking_mode FROM inventory_items WHERE tenant_id=@t AND company_id=@c AND id=@item AND is_active FOR KEY SHARE",c,tx)){check.Parameters.AddWithValue("t",tenant);check.Parameters.AddWithValue("c",companyId);check.Parameters.AddWithValue("item",itemId);if(await check.ExecuteScalarAsync(ct) as string!="SERIAL")return Results.BadRequest(new{error="کالا یافت نشد یا ردیابی آن از نوع سریال نیست."});}
+  var id=Guid.NewGuid();try{await using var q=new NpgsqlCommand("INSERT INTO inventory_serials(id,tenant_id,company_id,item_id,serial_number,manufacturer_serial,created_by) VALUES(@id,@t,@c,@item,@serial,@manufacturer,@actor)",c,tx);q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("item",itemId);q.Parameters.AddWithValue("serial",serial!);q.Parameters.AddWithValue("manufacturer",manufacturer);q.Parameters.AddWithValue("actor",actor);await q.ExecuteNonQueryAsync(ct);}catch(PostgresException e)when(e.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="شماره سریال برای این کالا تکراری است."});}
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_SERIAL_CREATED","INVENTORY_SERIAL",id,new{itemId,serial,manufacturer},ct);await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/inventory/items/{itemId}/serials/{id}",new{id,itemId,serialNumber=serial});
+ }
+ private static async Task<IResult> MovementTracking(Guid companyId,Guid movementId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
+  var rows=new List<object>();await using(var q=new NpgsqlCommand("""
+   SELECT x.id,x.item_id,x.quantity::text,l.lot_code,s.serial_number
+     FROM inventory_movement_tracking x
+     LEFT JOIN inventory_lots l ON l.tenant_id=x.tenant_id AND l.company_id=x.company_id AND l.id=x.lot_id
+     LEFT JOIN inventory_serials s ON s.tenant_id=x.tenant_id AND s.company_id=x.company_id AND s.id=x.serial_id
+    WHERE x.tenant_id=@t AND x.company_id=@c AND x.movement_id=@movement ORDER BY l.lot_code,s.serial_number
+   """,c,tx)){q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("movement",movementId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),itemId=r.GetGuid(1),quantity=r.GetString(2),lotCode=r.IsDBNull(3)?null:r.GetString(3),serialNumber=r.IsDBNull(4)?null:r.GetString(4)});}
+  await tx.CommitAsync(ct);return Results.Ok(rows);
+ }
+ private static async Task<IResult> AttachMovementTracking(Guid companyId,Guid movementId,InventoryMovementTrackingInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  if((input.LotId.HasValue==input.SerialId.HasValue)||input.Quantity<=0)return Results.BadRequest(new{error="دقیقاً یکی از شناسه بچ یا سریال و مقدار مثبت الزامی است."});
+  if(input.SerialId.HasValue&&input.Quantity!=1)return Results.BadRequest(new{error="مقدار ردیابی هر شماره سریال باید دقیقاً یک واحد باشد."});
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_DOCUMENTS_POST",ct))return Results.Forbid();
+  Guid itemId;await using(var check=new NpgsqlCommand("SELECT item_id FROM inventory_stock_movements WHERE tenant_id=@t AND company_id=@c AND id=@movement FOR KEY SHARE",c,tx)){check.Parameters.AddWithValue("t",tenant);check.Parameters.AddWithValue("c",companyId);check.Parameters.AddWithValue("movement",movementId);var value=await check.ExecuteScalarAsync(ct);if(value is not Guid item)return Results.NotFound();itemId=item;}
+  var id=Guid.NewGuid();try{await using var q=new NpgsqlCommand("INSERT INTO inventory_movement_tracking(id,tenant_id,company_id,movement_id,item_id,lot_id,serial_id,quantity) VALUES(@id,@t,@c,@movement,@item,@lot,@serial,@quantity)",c,tx);q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("movement",movementId);q.Parameters.AddWithValue("item",itemId);q.Parameters.AddWithValue("lot",(object?)input.LotId??DBNull.Value);q.Parameters.AddWithValue("serial",(object?)input.SerialId??DBNull.Value);q.Parameters.AddWithValue("quantity",input.Quantity);await q.ExecuteNonQueryAsync(ct);}catch(PostgresException e)when(e.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RaiseException or PostgresErrorCodes.CheckViolation){return Results.Conflict(new{error="ردیابی با سیاست کالا، گردش انبار یا شناسه انتخاب‌شده سازگار نیست یا قبلاً ثبت شده است."});}
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_MOVEMENT_TRACKED","INVENTORY_MOVEMENT_TRACKING",id,new{movementId,itemId,input.LotId,input.SerialId,input.Quantity},ct);await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/inventory/movements/{movementId}/tracking/{id}",new{id,movementId,itemId,input.LotId,input.SerialId,input.Quantity});
+ }
+
  private static async Task<IResult> List(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
   if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
@@ -149,3 +199,7 @@ public sealed record InventoryWarehouseInput(string? Code,string? Name,string? A
 public sealed record InventoryItemInput(string? Code,string? Name,string? Unit,string? Barcode,string? Category);
 public sealed record InventoryDocumentInput(string? Number,string? Type,DateOnly DocumentDate,Guid SourceWarehouseId,Guid? DestinationWarehouseId,string? Description,List<InventoryDocumentLineInput>? Lines);
 public sealed record InventoryDocumentLineInput(Guid ItemId,string Quantity,string? UnitCost);
+
+public sealed record InventoryLotInput(string? LotCode,DateOnly? ManufacturedOn,DateOnly? ExpiresOn,string? SupplierLotCode);
+public sealed record InventorySerialInput(string? SerialNumber,string? ManufacturerSerial);
+public sealed record InventoryMovementTrackingInput(Guid? LotId,Guid? SerialId,decimal Quantity);
