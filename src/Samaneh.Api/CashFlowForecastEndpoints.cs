@@ -102,7 +102,15 @@ public static class CashFlowForecastEndpoints
                       FROM invoice_documents i
                       LEFT JOIN invoice_settlements s
                         ON s.tenant_id=i.tenant_id AND s.company_id=i.company_id
-                       AND s.invoice_id=i.id AND s.settlement_date<=@asof
+                       AND s.invoice_id=i.id
+                       AND (
+                           s.settlement_date<=@asof
+                           OR EXISTS (
+                               SELECT 1 FROM treasury_instrument_invoice_allocations a
+                                WHERE a.tenant_id=s.tenant_id AND a.company_id=s.company_id
+                                  AND a.settlement_id=s.id
+                           )
+                       )
                      WHERE i.tenant_id=@t AND i.company_id=@c AND i.invoice_date<=@asof
                      GROUP BY i.id
                     HAVING i.grand_total-coalesce(sum(s.amount),0)>0
