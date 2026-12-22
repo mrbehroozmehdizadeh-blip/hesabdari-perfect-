@@ -547,10 +547,29 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
         await using var dataSource = NpgsqlDataSource.Create(_connectionString);
         await using var connection = await dataSource.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
+
+        // The integration fixture uses a privileged setup connection. Disable append-only
+        // domain triggers only inside this teardown transaction so test-owned rows can be removed.
+        await using (var disable = new NpgsqlCommand("""
+            ALTER TABLE treasury_instrument_invoice_allocation_reversals DISABLE TRIGGER USER;
+            ALTER TABLE treasury_instrument_invoice_allocations DISABLE TRIGGER USER;
+            ALTER TABLE invoice_settlements DISABLE TRIGGER USER;
+            ALTER TABLE invoice_documents DISABLE TRIGGER USER;
+            ALTER TABLE invoice_lines DISABLE TRIGGER USER;
+            """, connection, transaction))
+            await disable.ExecuteNonQueryAsync();
+
         foreach (var statement in new[]
         {
             "DELETE FROM company_invitations WHERE tenant_id=@tenant",
             "DELETE FROM audit_events WHERE tenant_id=@tenant",
+            "DELETE FROM treasury_instrument_invoice_allocation_reversals WHERE tenant_id=@tenant",
+            "DELETE FROM treasury_instrument_invoice_allocations WHERE tenant_id=@tenant",
+            "DELETE FROM invoice_settlements WHERE tenant_id=@tenant",
+            "DELETE FROM invoice_lines WHERE tenant_id=@tenant",
+            "DELETE FROM invoice_documents WHERE tenant_id=@tenant",
+            "DELETE FROM treasury_instruments WHERE tenant_id=@tenant",
+            "DELETE FROM business_partners WHERE tenant_id=@tenant",
             "DELETE FROM fixed_account_details WHERE tenant_id=@tenant",
             "DELETE FROM company_memberships WHERE tenant_id=@tenant",
             "DELETE FROM accounts WHERE tenant_id=@tenant AND parent_account_id IS NOT NULL",
@@ -563,6 +582,16 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
             command.Parameters.AddWithValue("tenant", _tenantId);
             await command.ExecuteNonQueryAsync();
         }
+
+        await using (var enable = new NpgsqlCommand("""
+            ALTER TABLE treasury_instrument_invoice_allocation_reversals ENABLE TRIGGER USER;
+            ALTER TABLE treasury_instrument_invoice_allocations ENABLE TRIGGER USER;
+            ALTER TABLE invoice_settlements ENABLE TRIGGER USER;
+            ALTER TABLE invoice_documents ENABLE TRIGGER USER;
+            ALTER TABLE invoice_lines ENABLE TRIGGER USER;
+            """, connection, transaction))
+            await enable.ExecuteNonQueryAsync();
+
         await transaction.CommitAsync();
     }
 
