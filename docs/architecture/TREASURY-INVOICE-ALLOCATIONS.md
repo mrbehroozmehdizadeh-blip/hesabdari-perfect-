@@ -3,3 +3,10 @@
 A cheque/instrument allocation creates an append-only invoice settlement and a linked allocation record in the same database transaction. The database enforces tenant/company scope, exact equality between allocation and settlement amount, matching partner and currency, direction (received cheque for sales; payable cheque for purchases), permitted instrument status, and aggregate allocations not exceeding instrument face value.
 
 This makes allocated cheque value traceable to invoice settlement and allows cash-flow reporting to avoid counting the same value as both invoice receivable/payable and instrument exposure. Allocations are immutable; corrections require an authorized correcting workflow. No journal is posted and no bank payment is initiated.
+
+
+## Cash-flow forecast treatment
+
+The forecast uses invoice balances after settlements dated on or before the report date and includes the full face value of active received/payable instruments. An instrument allocation creates a matching invoice settlement in the same transaction: the allocated amount therefore leaves the open invoice balance and remains represented once in the instrument cash-flow line. For a partially allocated instrument, the unallocated face value is still treated as a separate instrument exposure; the system does not infer that it should settle the remaining invoice balance.
+
+The projected cash position is shown only when every active bank account has an imported statement dated exactly on the report date. Missing or differently dated statements make the projected position incomplete. Instrument status reflects the latest recorded status at query time; historical status reconstruction and FX conversion are not performed. Non-instrument invoice settlements are treated as already reflected in bank balances; if the related bank statement has not been imported, the forecast may be incomplete.
