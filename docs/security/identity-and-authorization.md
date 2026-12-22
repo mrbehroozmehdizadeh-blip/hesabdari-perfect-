@@ -148,3 +148,14 @@ A cryptographically random 256-bit token is returned once to the authorized crea
 Routes: `POST /api/companies/{companyId}/memberships/invitations` (create), `GET` on the same path (list), `POST /{id}/revoke` (creator revokes), and authenticated `POST /api/membership-invitations/accept` with `{ "token": "..." }` (accept).
 
 Email delivery is not configured in this repository. The token must be delivered through an approved mail channel and must not be logged or persisted in browser storage. Production still requires a trusted mail provider, verified-email claim mapping, least-privilege database grants/FORCE RLS, and end-to-end identity-provider tests. This is the API/database lifecycle foundation, not a claim that mail delivery or complete production identity provisioning is finished.
+
+
+## Runtime database role and forced tenant isolation (batch 21)
+
+Migration 0056 creates a separate `samaneh_runtime` login with `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOINHERIT` and `NOBYPASSRLS`. The API connects only with this role. The PostgreSQL bootstrap/migration account is `samaneh_migrator`; it owns schema changes and is never used by the API container.
+
+Every public table containing `tenant_id` is required to have an existing tenant policy; migration 0056 fails closed if one is missing, then enables and forces row-level security and grants the runtime role only CRUD on those tenant tables. The runtime role receives read-only access to the global authorization catalog. It does not receive access to the migration ledger. The migration test verifies role attributes, schema restrictions, tenant-table policy coverage and an actual cross-tenant read/write denial while operating as `samaneh_runtime`.
+
+For CI, fixture setup uses the disposable database administrator connection, while the API hosted by integration tests uses `SAMANEH_ACCOUNT_TEST_RUNTIME_CONNECTION`. This ensures account, invitation and journal/ledger HTTP requests execute under the same restricted role used by the Compose API.
+
+Use distinct strong secrets for `POSTGRES_PASSWORD` and `SAMANEH_RUNTIME_PASSWORD`. Never grant membership in the migrator role to the runtime role. Future migrations that add a tenant table must create its tenant policy; migration 0056 checks that requirement on each fresh deployment.
