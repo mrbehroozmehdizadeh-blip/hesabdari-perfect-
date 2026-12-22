@@ -283,6 +283,111 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
         }
     }
 
+
+    [Fact]
+    public async Task MembershipInvitation_RequiresVerifiedMatchingEmailAndCanOnlyBeAcceptedOnce()
+    {
+        if (_factory is null || _client is null || string.IsNullOrWhiteSpace(_connectionString))
+            return;
+
+        const string invitedEmail = "New.User@example.com";
+        using var created = await _client.PostAsJsonAsync(
+            $"/api/companies/{_companyId}/memberships/invitations",
+            new { email = invitedEmail, roleCode = "FINANCE_VIEWER" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        using var createdBody = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var invitationId = createdBody.RootElement.GetProperty("id").GetGuid();
+        var token = createdBody.RootElement.GetProperty("token").GetString();
+        Assert.NotNull(token);
+        Assert.Equal(64, token.Length);
+
+        using (var list = await _client.GetAsync($"/api/companies/{_companyId}/memberships/invitations"))
+        {
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            var body = await list.Content.ReadAsStringAsync();
+            Assert.Contains(invitationId.ToString(), body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(token, body, StringComparison.Ordinal);
+        }
+
+        using (var wrongEmailClient = _factory.CreateClient())
+        {
+            wrongEmailClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer", CreateTokenWithEmail("someone-else@example.com", Guid.NewGuid()));
+            using var wrongEmail = await wrongEmailClient.PostAsJsonAsync(
+                "/api/membership-invitations/accept", new { token });
+            Assert.Equal(HttpStatusCode.Forbidden, wrongEmail.StatusCode);
+        }
+
+        var invitedUserId = Guid.NewGuid();
+        using (var invitedClient = _factory.CreateClient())
+        {
+            invitedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer", CreateTokenWithEmail(invitedEmail, invitedUserId));
+            using var accepted = await invitedClient.PostAsJsonAsync(
+                "/api/membership-invitations/accept", new { token });
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+
+            using var replay = await invitedClient.PostAsJsonAsync(
+                "/api/membership-invitations/accept", new { token });
+            Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        }
+
+        await using var dataSource = NpgsqlDataSource.Create(_connectionString);
+        await using var connection = await dataSource.OpenConnectionAsync();
+        await using (var membership = new NpgsqlCommand("""
+            SELECT role_code FROM company_memberships
+             WHERE tenant_id=@tenant AND company_id=@company AND user_id=@user AND is_active=true
+            """, connection))
+        {
+            membership.Parameters.AddWithValue("tenant", _tenantId);
+            membership.Parameters.AddWithValue("company", _companyId);
+            membership.Parameters.AddWithValue("user", invitedUserId);
+            Assert.Equal("FINANCE_VIEWER", await membership.ExecuteScalarAsync());
+        }
+
+        await using (var stored = new NpgsqlCommand("""
+            SELECT token_hash, accepted_at, accepted_by FROM company_invitations
+             WHERE tenant_id=@tenant AND id=@id
+            """, connection))
+        {
+            stored.Parameters.AddWithValue("tenant", _tenantId);
+            stored.Parameters.AddWithValue("id", invitationId);
+            await using var reader = await stored.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync());
+            var storedDigest = (byte[])reader["token_hash"];
+            Assert.Equal(SHA256.HashData(Encoding.ASCII.GetBytes(token!)), storedDigest);
+            Assert.False(reader.IsDBNull(1));
+            Assert.Equal(invitedUserId, reader.GetGuid(2));
+        }
+    }
+
+    [Fact]
+    public async Task MembershipInvitation_CreatorCanRevokeAndRevokedTokenCannotBeAccepted()
+    {
+        if (_factory is null || _client is null)
+            return;
+
+        using var created = await _client.PostAsJsonAsync(
+            $"/api/companies/{_companyId}/memberships/invitations",
+            new { email = "revoke-me@example.com", roleCode = "FINANCE_VIEWER" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+        var invitationId = body.RootElement.GetProperty("id").GetGuid();
+        var token = body.RootElement.GetProperty("token").GetString();
+
+        using (var revoked = await _client.PostAsync(
+            $"/api/companies/{_companyId}/memberships/invitations/{invitationId}/revoke", null))
+            Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+
+        using var invitedClient = _factory.CreateClient();
+        invitedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", CreateTokenWithEmail("revoke-me@example.com", Guid.NewGuid()));
+        using var accepted = await invitedClient.PostAsJsonAsync(
+            "/api/membership-invitations/accept", new { token });
+        Assert.Equal(HttpStatusCode.Unauthorized, accepted.StatusCode);
+    }
+
     public async Task DisposeAsync()
     {
         _client?.Dispose();
@@ -297,6 +402,7 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
         await using var transaction = await connection.BeginTransactionAsync();
         foreach (var statement in new[]
         {
+            "DELETE FROM company_invitations WHERE tenant_id=@tenant",
             "DELETE FROM audit_events WHERE tenant_id=@tenant",
             "DELETE FROM fixed_account_details WHERE tenant_id=@tenant",
             "DELETE FROM company_memberships WHERE tenant_id=@tenant",
@@ -311,6 +417,30 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
             await command.ExecuteNonQueryAsync();
         }
         await transaction.CommitAsync();
+    }
+
+
+    private string CreateTokenWithEmail(string email, Guid actorId, bool emailVerified = true)
+    {
+        static string Encode(byte[] value) =>
+            Convert.ToBase64String(value).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+        var header = Encode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { alg = "HS256", typ = "JWT" })));
+        var claims = new Dictionary<string, object>
+        {
+            ["iss"] = Issuer,
+            ["aud"] = Audience,
+            ["exp"] = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds(),
+            ["tenant_id"] = _tenantId,
+            ["sub"] = actorId,
+            ["email"] = email,
+            ["email_verified"] = emailVerified
+        };
+        var payload = Encode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(claims)));
+        var unsigned = $"{header}.{payload}";
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(SigningKey));
+        var signature = Encode(hmac.ComputeHash(Encoding.UTF8.GetBytes(unsigned)));
+        return $"{unsigned}.{signature}";
     }
 
     private string CreateTokenWithClaims(

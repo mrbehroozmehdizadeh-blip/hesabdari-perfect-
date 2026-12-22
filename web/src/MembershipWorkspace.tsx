@@ -75,12 +75,13 @@ export default function MembershipWorkspace() {
       setNotice("فهرست عضویت‌ها، نقش‌ها و گردش درخواست‌ها از پایگاه داده دریافت شد.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "دریافت اطلاعات مدیریت دسترسی ناموفق بود.");
-      setMemberships([]); setRoles([]); setRequests([]); setInvitations([]); setInvitations([]);
+      setMemberships([]); setRoles([]); setRequests([]); setInvitations([]);
     } finally { setLoading(false); }
   }, [base, configured, request]);
 
   useEffect(() => {
-    setMemberships([]); setRoles([]); setRequests([]);
+    setMemberships([]); setRoles([]); setRequests([]); setInvitations([]);
+    setInvitationToken(""); setAcceptToken("");
     setError(""); setNotice("");
   }, [companyId, token]);
 
