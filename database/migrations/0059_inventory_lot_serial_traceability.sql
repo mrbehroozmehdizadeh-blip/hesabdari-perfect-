@@ -89,4 +89,10 @@ BEGIN
  END LOOP;
 END $$;
 
+ALTER TABLE inventory_lots FORCE ROW LEVEL SECURITY;
+ALTER TABLE inventory_serials FORCE ROW LEVEL SECURITY;
+ALTER TABLE inventory_movement_tracking FORCE ROW LEVEL SECURITY;
+GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE inventory_lots,inventory_serials TO samaneh_runtime;
+GRANT SELECT,INSERT ON TABLE inventory_movement_tracking TO samaneh_runtime;
+
 COMMIT;
