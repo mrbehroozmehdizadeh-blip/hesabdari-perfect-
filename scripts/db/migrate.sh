@@ -3,6 +3,10 @@ set -eu
 
 : "${PGPASSWORD:?PGPASSWORD for the migration role is required}"
 : "${SAMANEH_RUNTIME_PASSWORD:?SAMANEH_RUNTIME_PASSWORD is required}"
+if [ "${#SAMANEH_RUNTIME_PASSWORD}" -lt 32 ]; then
+  echo "SAMANEH_RUNTIME_PASSWORD must contain at least 32 characters" >&2
+  exit 1
+fi
 
 psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
   -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
