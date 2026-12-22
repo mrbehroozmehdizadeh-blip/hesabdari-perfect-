@@ -176,4 +176,10 @@ CREATE TRIGGER trg_equipment_maintenance_event_append_only
  BEFORE UPDATE OR DELETE ON equipment_maintenance_events
  FOR EACH ROW EXECUTE FUNCTION guard_equipment_maintenance_event_append_only();
 
+ALTER TABLE production_quality_inspections FORCE ROW LEVEL SECURITY;
+ALTER TABLE equipment_maintenance_orders FORCE ROW LEVEL SECURITY;
+ALTER TABLE equipment_maintenance_events FORCE ROW LEVEL SECURITY;
+GRANT SELECT,INSERT ON TABLE production_quality_inspections,equipment_maintenance_events TO samaneh_runtime;
+GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE equipment_maintenance_orders TO samaneh_runtime;
+
 COMMIT;
