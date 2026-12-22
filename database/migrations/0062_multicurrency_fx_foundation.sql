@@ -18,6 +18,18 @@ INSERT INTO company_currencies(tenant_id,company_id,currency_code,currency_name,
  SELECT tenant_id,id,functional_currency,functional_currency,0,true,true,gen_random_uuid() FROM companies
  ON CONFLICT(tenant_id,company_id,currency_code) DO NOTHING;
 
+CREATE OR REPLACE FUNCTION seed_company_functional_currency()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+ INSERT INTO company_currencies(tenant_id,company_id,currency_code,currency_name,minor_units,is_functional,is_active,created_by)
+ VALUES(NEW.tenant_id,NEW.id,NEW.functional_currency,NEW.functional_currency,0,true,true,gen_random_uuid())
+ ON CONFLICT(tenant_id,company_id,currency_code) DO NOTHING;
+ RETURN NEW;
+END $;
+CREATE TRIGGER trg_seed_company_functional_currency
+ AFTER INSERT ON companies
+ FOR EACH ROW EXECUTE FUNCTION seed_company_functional_currency();
+
 CREATE OR REPLACE FUNCTION guard_company_currency()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE functional_code varchar(3);
