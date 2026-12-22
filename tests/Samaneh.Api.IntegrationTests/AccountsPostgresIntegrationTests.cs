@@ -21,6 +21,7 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
     private const string Issuer = "samaneh-account-integration-tests";
     private const string Audience = "samaneh-account-api";
     private readonly string? _connectionString = Environment.GetEnvironmentVariable("SAMANEH_ACCOUNT_TEST_CONNECTION");
+    private readonly string? _runtimeConnectionString = Environment.GetEnvironmentVariable("SAMANEH_ACCOUNT_TEST_RUNTIME_CONNECTION");
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly Guid _companyId = Guid.NewGuid();
     private readonly Guid _actorId = Guid.NewGuid();
@@ -68,7 +69,7 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
 
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("ConnectionStrings:Postgres", _connectionString);
+            builder.UseSetting("ConnectionStrings:Postgres", _runtimeConnectionString ?? _connectionString);
             builder.UseSetting("Authentication:SigningKey", SigningKey);
             builder.UseSetting("Authentication:Issuer", Issuer);
             builder.UseSetting("Authentication:Audience", Audience);
