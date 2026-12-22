@@ -29,8 +29,18 @@ public static class InvoiceEndpoints
           coalesce(s.paid,0)::text,(i.grand_total-coalesce(s.paid,0))::text,i.description
      FROM invoice_documents i
      JOIN business_partners p ON p.tenant_id=i.tenant_id AND p.company_id=i.company_id AND p.id=i.partner_id
-     LEFT JOIN LATERAL(SELECT sum(amount) paid FROM invoice_settlements x
-       WHERE x.tenant_id=i.tenant_id AND x.company_id=i.company_id AND x.invoice_id=i.id)s ON true
+     LEFT JOIN LATERAL(
+       SELECT coalesce(sum(x.amount),0) paid
+         FROM invoice_settlements x
+        WHERE x.tenant_id=i.tenant_id AND x.company_id=i.company_id AND x.invoice_id=i.id
+          AND NOT EXISTS (
+              SELECT 1
+                FROM treasury_instrument_invoice_allocations a
+                JOIN treasury_instrument_invoice_allocation_reversals r
+                  ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
+               WHERE a.tenant_id=x.tenant_id AND a.company_id=x.company_id AND a.settlement_id=x.id
+          )
+     )s ON true
     WHERE i.tenant_id=@t AND i.company_id=@c
       AND (@type::text IS NULL OR i.invoice_type=@type)
       AND (@partner::uuid IS NULL OR i.partner_id=@partner)
@@ -150,6 +160,13 @@ public static class InvoiceEndpoints
     SELECT i.invoice_type,i.currency_code,i.due_date,i.grand_total-coalesce(sum(s.amount),0) outstanding
       FROM invoice_documents i LEFT JOIN invoice_settlements s
        ON s.tenant_id=i.tenant_id AND s.company_id=i.company_id AND s.invoice_id=i.id
+      AND NOT EXISTS (
+          SELECT 1
+            FROM treasury_instrument_invoice_allocations a
+            JOIN treasury_instrument_invoice_allocation_reversals r
+              ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
+           WHERE a.tenant_id=s.tenant_id AND a.company_id=s.company_id AND a.settlement_id=s.id
+      )
      WHERE i.tenant_id=@t AND i.company_id=@c AND i.invoice_date<=@asof
      GROUP BY i.id,i.invoice_type,i.currency_code,i.due_date,i.grand_total
    )

@@ -85,10 +85,14 @@ public static class SourceDocumentJournalEndpoints
         if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct))return Results.Forbid();
         await using var cmd=new NpgsqlCommand("""
             SELECT s.id,s.settlement_date,s.amount::text,s.reference,s.description,
-                   j.id,j.entry_status
+                   j.id,j.entry_status,r.created_at,r.reason
               FROM invoice_settlements s
               LEFT JOIN journal_entries j ON j.tenant_id=s.tenant_id AND j.company_id=s.company_id
                    AND j.source_invoice_settlement_id=s.id
+              LEFT JOIN treasury_instrument_invoice_allocations a
+                ON a.tenant_id=s.tenant_id AND a.company_id=s.company_id AND a.settlement_id=s.id
+              LEFT JOIN treasury_instrument_invoice_allocation_reversals r
+                ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
              WHERE s.tenant_id=@t AND s.company_id=@c AND s.invoice_id=@invoice
              ORDER BY s.settlement_date DESC,s.created_at DESC
             """,c,tx);
@@ -97,7 +101,9 @@ public static class SourceDocumentJournalEndpoints
         await using(var r=await cmd.ExecuteReaderAsync(ct))
             while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),settlementDate=r.GetFieldValue<DateOnly>(1),amount=r.GetString(2),
                 reference=r.GetString(3),description=r.GetString(4),journalId=r.IsDBNull(5)?(Guid?)null:r.GetGuid(5),
-                journalStatus=r.IsDBNull(6)?null:r.GetString(6)});
+                journalStatus=r.IsDBNull(6)?null:r.GetString(6),isReversed=!r.IsDBNull(7),
+                reversedAt=r.IsDBNull(7)?(DateTimeOffset?)null:r.GetFieldValue<DateTimeOffset>(7),
+                reversalReason=r.IsDBNull(8)?null:r.GetString(8)});
         await tx.CommitAsync(ct);return Results.Ok(rows);
     }
 
@@ -120,6 +126,14 @@ public static class SourceDocumentJournalEndpoints
               FROM invoice_settlements s JOIN invoice_documents i
                 ON i.tenant_id=s.tenant_id AND i.company_id=s.company_id AND i.id=s.invoice_id
              WHERE s.tenant_id=@t AND s.company_id=@c AND s.invoice_id=@invoice AND s.id=@settlement
+               AND NOT EXISTS (
+                   SELECT 1
+                     FROM treasury_instrument_invoice_allocations a
+                     JOIN treasury_instrument_invoice_allocation_reversals r
+                       ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
+                    WHERE a.tenant_id=s.tenant_id AND a.company_id=s.company_id AND a.settlement_id=s.id
+               )
+             FOR UPDATE OF s
             """, c, tx))
         {
             cmd.Parameters.AddWithValue("t", tenant); cmd.Parameters.AddWithValue("c", companyId);

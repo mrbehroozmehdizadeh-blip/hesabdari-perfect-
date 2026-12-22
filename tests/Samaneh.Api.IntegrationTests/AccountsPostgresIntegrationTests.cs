@@ -410,6 +410,131 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, accepted.StatusCode);
     }
 
+    [Fact]
+    public async Task BouncedChequeReversalRestoresInvoiceBalanceAndBlocksReversedSettlementPosting()
+    {
+        if (_client is null)
+            return;
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var suffix = Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
+        Guid partnerId;
+        using (var partner = await _client.PostAsJsonAsync(
+            $"/api/companies/{_companyId}/partners/",
+            new { code = "REV-" + suffix, name = "Reversal integration customer", type = "CUSTOMER" }))
+        {
+            Assert.Equal(HttpStatusCode.Created, partner.StatusCode);
+            using var body = JsonDocument.Parse(await partner.Content.ReadAsStringAsync());
+            partnerId = body.RootElement.GetProperty("id").GetGuid();
+        }
+
+        Guid invoiceId;
+        using (var invoice = await _client.PostAsJsonAsync(
+            $"/api/companies/{_companyId}/invoices/",
+            new
+            {
+                type = "SALE", partnerId, number = "REV-" + suffix,
+                invoiceDate = today, dueDate = today.AddDays(10), currencyCode = "IRR",
+                description = "Cheque reversal integration test",
+                lines = new[] { new { description = "Test service", quantity = "1", unitPrice = "1000", discountAmount = "0", taxRate = "0" } }
+            }))
+        {
+            Assert.Equal(HttpStatusCode.Created, invoice.StatusCode);
+            using var body = JsonDocument.Parse(await invoice.Content.ReadAsStringAsync());
+            invoiceId = body.RootElement.GetProperty("id").GetGuid();
+        }
+
+        Guid instrumentId;
+        using (var instrument = await _client.PostAsJsonAsync(
+            $"/api/companies/{_companyId}/treasury/instruments/",
+            new
+            {
+                type = "RECEIVED", partnerId, number = "CHQ-" + suffix, bankName = "Integration Bank",
+                accountNumberMasked = "****1234", issueDate = today, dueDate = today.AddDays(5),
+                amount = "400", currencyCode = "IRR", description = "Cheque reversal test"
+            }))
+        {
+            Assert.Equal(HttpStatusCode.Created, instrument.StatusCode);
+            using var body = JsonDocument.Parse(await instrument.Content.ReadAsStringAsync());
+            instrumentId = body.RootElement.GetProperty("id").GetGuid();
+        }
+
+        using var allocation = await _client.PostAsJsonAsync(
+            $"/api/companies/{_companyId}/invoices/{invoiceId}/instrument-allocations",
+            new { instrumentId, settlementDate = today, amount = "400", reference = "CHQ-" + suffix, description = "Allocated cheque" });
+        Assert.Equal(HttpStatusCode.Created, allocation.StatusCode);
+        using var allocationBody = JsonDocument.Parse(await allocation.Content.ReadAsStringAsync());
+        var settlementId = allocationBody.RootElement.GetProperty("settlementId").GetGuid();
+
+        async Task<decimal> ReadOutstanding()
+        {
+            using var response = await _client.GetAsync($"/api/companies/{_companyId}/invoices/");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var rows = await response.Content.ReadFromJsonAsync<JsonElement[]>();
+            var row = Assert.Single(rows!, x => x.GetProperty("id").GetGuid() == invoiceId);
+            return decimal.Parse(row.GetProperty("outstandingAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        async Task<decimal> ReadAgingOutstanding()
+        {
+            using var response = await _client.GetAsync(
+                $"/api/companies/{_companyId}/invoices/aging?asOf={today:yyyy-MM-dd}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var groups = body.RootElement.GetProperty("groups").EnumerateArray().ToArray();
+            var group = Assert.Single(groups);
+            return decimal.Parse(group.GetProperty("outstandingAmount").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        Assert.Equal(600m, await ReadOutstanding());
+        Assert.Equal(600m, await ReadAgingOutstanding());
+
+        using (var bounced = await _client.PatchAsJsonAsync(
+            $"/api/companies/{_companyId}/treasury/instruments/{instrumentId}/status",
+            new { status = "BOUNCED", reason = "Returned by bank in integration test" }))
+            Assert.Equal(HttpStatusCode.OK, bounced.StatusCode);
+
+        Assert.Equal(1000m, await ReadOutstanding());
+        Assert.Equal(1000m, await ReadAgingOutstanding());
+
+        using (var settlements = await _client.GetAsync(
+            $"/api/companies/{_companyId}/invoices/{invoiceId}/settlements"))
+        {
+            Assert.Equal(HttpStatusCode.OK, settlements.StatusCode);
+            using var body = JsonDocument.Parse(await settlements.Content.ReadAsStringAsync());
+            var reversed = Assert.Single(body.RootElement.EnumerateArray(),
+                x => x.GetProperty("id").GetGuid() == settlementId);
+            Assert.True(reversed.GetProperty("isReversed").GetBoolean());
+            Assert.Equal("Returned by bank in integration test", reversed.GetProperty("reversalReason").GetString());
+        }
+
+        using (var forbiddenDraft = await _client.PostAsJsonAsync(
+            $"/api/companies/{_companyId}/invoices/{invoiceId}/settlements/{settlementId}/accounting-draft",
+            new
+            {
+                fiscalPeriodId = Guid.NewGuid(), entryNumber = "REV-" + suffix, entryDate = today,
+                counterpartyAccountId = Guid.NewGuid(), cashOrBankAccountId = Guid.NewGuid()
+            }))
+            Assert.Equal(HttpStatusCode.NotFound, forbiddenDraft.StatusCode);
+
+        using (var replacementSettlement = await _client.PostAsJsonAsync(
+            $"/api/companies/{_companyId}/invoices/{invoiceId}/settlements",
+            new { settlementDate = today, amount = "1000", reference = "replacement-payment", description = "Replacement after cheque bounce" }))
+            Assert.Equal(HttpStatusCode.Created, replacementSettlement.StatusCode);
+
+        Assert.Equal(0m, await ReadOutstanding());
+        Assert.Empty(await ReadAgingGroups());
+
+        async Task<JsonElement[]> ReadAgingGroups()
+        {
+            using var response = await _client.GetAsync(
+                $"/api/companies/{_companyId}/invoices/aging?asOf={today:yyyy-MM-dd}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return body.RootElement.GetProperty("groups").EnumerateArray().Select(x => x.Clone()).ToArray();
+        }
+    }
+
     public async Task DisposeAsync()
     {
         _client?.Dispose();
@@ -422,10 +547,29 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
         await using var dataSource = NpgsqlDataSource.Create(_connectionString);
         await using var connection = await dataSource.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
+
+        // The integration fixture uses a privileged setup connection. Disable append-only
+        // domain triggers only inside this teardown transaction so test-owned rows can be removed.
+        await using (var disable = new NpgsqlCommand("""
+            ALTER TABLE treasury_instrument_invoice_allocation_reversals DISABLE TRIGGER USER;
+            ALTER TABLE treasury_instrument_invoice_allocations DISABLE TRIGGER USER;
+            ALTER TABLE invoice_settlements DISABLE TRIGGER USER;
+            ALTER TABLE invoice_documents DISABLE TRIGGER USER;
+            ALTER TABLE invoice_lines DISABLE TRIGGER USER;
+            """, connection, transaction))
+            await disable.ExecuteNonQueryAsync();
+
         foreach (var statement in new[]
         {
             "DELETE FROM company_invitations WHERE tenant_id=@tenant",
             "DELETE FROM audit_events WHERE tenant_id=@tenant",
+            "DELETE FROM treasury_instrument_invoice_allocation_reversals WHERE tenant_id=@tenant",
+            "DELETE FROM treasury_instrument_invoice_allocations WHERE tenant_id=@tenant",
+            "DELETE FROM invoice_settlements WHERE tenant_id=@tenant",
+            "DELETE FROM invoice_lines WHERE tenant_id=@tenant",
+            "DELETE FROM invoice_documents WHERE tenant_id=@tenant",
+            "DELETE FROM treasury_instruments WHERE tenant_id=@tenant",
+            "DELETE FROM business_partners WHERE tenant_id=@tenant",
             "DELETE FROM fixed_account_details WHERE tenant_id=@tenant",
             "DELETE FROM company_memberships WHERE tenant_id=@tenant",
             "DELETE FROM accounts WHERE tenant_id=@tenant AND parent_account_id IS NOT NULL",
@@ -438,6 +582,16 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
             command.Parameters.AddWithValue("tenant", _tenantId);
             await command.ExecuteNonQueryAsync();
         }
+
+        await using (var enable = new NpgsqlCommand("""
+            ALTER TABLE treasury_instrument_invoice_allocation_reversals ENABLE TRIGGER USER;
+            ALTER TABLE treasury_instrument_invoice_allocations ENABLE TRIGGER USER;
+            ALTER TABLE invoice_settlements ENABLE TRIGGER USER;
+            ALTER TABLE invoice_documents ENABLE TRIGGER USER;
+            ALTER TABLE invoice_lines ENABLE TRIGGER USER;
+            """, connection, transaction))
+            await enable.ExecuteNonQueryAsync();
+
         await transaction.CommitAsync();
     }
 
