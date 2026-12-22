@@ -23,3 +23,10 @@
 - تسویه‌های غیرچکی فرض می‌شوند در مانده بانکی منعکس شده‌اند؛ اگر صورت‌حساب مرتبط وارد نشده باشد، پیش‌بینی ممکن است ناقص باشد.
 - تبدیل ارز و پیش‌بینی نرخ ارز انجام نمی‌شود.
 - این گزارش پیش‌بینی مدیریتی است، نه جایگزین مغایرت‌گیری بانکی یا دفتر کل قطعی.
+
+
+## Allocation reversal
+
+A future-dated allocation reduces open invoice exposure while the active instrument remains a future cash-flow line. If the instrument is later bounced or cancelled, the status transition first creates immutable reversal records for every linked allocation. The forecast then restores those settlements to open invoice exposure and excludes the inactive instrument, avoiding a silent loss of the expected cash flow.
+
+The API requires a human-entered reason for bounce/cancellation. The reversal and status transition commit atomically; a failed status transition rolls back the reversals.
