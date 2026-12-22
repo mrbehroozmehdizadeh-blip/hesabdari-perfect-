@@ -6,6 +6,7 @@ import {
   WebStorageStateStore,
 } from "oidc-client-ts";
 import type { User } from "oidc-client-ts";
+import { OIDC_IDLE_TIMEOUT_MS, getIdleTimeRemaining } from "./idleSession.js";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous" | "unconfigured" | "error";
 type AuthContextValue = {
@@ -22,7 +23,6 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 let redirectCallback: Promise<User> | null = null;
-const OIDC_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 
 function createManager(): UserManager | null {
   const authority = import.meta.env.VITE_OIDC_AUTHORITY?.trim();
@@ -127,7 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const scheduleExpiry = () => {
       window.clearTimeout(expiryTimer);
-      const remaining = OIDC_IDLE_TIMEOUT_MS - (Date.now() - lastActivityAt);
+      const remaining = getIdleTimeRemaining(lastActivityAt, Date.now(), OIDC_IDLE_TIMEOUT_MS);
       if (remaining <= 0) {
         void expireForInactivity();
         return;
