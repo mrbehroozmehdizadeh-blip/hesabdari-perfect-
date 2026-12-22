@@ -590,6 +590,7 @@ if (authenticationConfigured)
     PayrollPaymentAccountEndpoints.Map(app);
     MembershipEndpoints.Map(app);
     MembershipDirectoryEndpoints.Map(app);
+    MembershipInvitationEndpoints.Map(app);
 }
 if (allowedOrigins.Length > 0) app.UseCors();
 if (authenticationConfigured) { app.UseAuthentication(); app.UseAuthorization(); }
