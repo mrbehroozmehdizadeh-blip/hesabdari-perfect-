@@ -6,7 +6,7 @@ SELECT format(
     'CREATE ROLE samaneh_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
     :'runtime_password'
 )
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'samaneh_runtime');
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'samaneh_runtime')
 \gexec
 
 ALTER ROLE samaneh_runtime
