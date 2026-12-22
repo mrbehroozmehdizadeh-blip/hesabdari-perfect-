@@ -1,5 +1,11 @@
 -- Separate schema migration ownership from the API runtime identity.
 -- The psql variable is supplied by the deployment secret SAMANEH_RUNTIME_PASSWORD.
+SELECT length(:'runtime_password') >= 32 AS runtime_password_is_strong \\gset
+\\if :runtime_password_is_strong
+\\else
+    \\echo 'SAMANEH_RUNTIME_PASSWORD must contain at least 32 characters'
+    \\quit 3
+\\endif
 BEGIN;
 
 SELECT format(
