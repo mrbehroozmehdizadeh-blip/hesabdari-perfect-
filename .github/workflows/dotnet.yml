@@ -74,7 +74,11 @@ jobs:
           AUTHENTICATION_SIGNING_KEY: ci-only-signing-key-with-at-least-32-bytes
           POSTGRES_HOST_PORT: 0
         run: |
-          docker compose up --build -d
+          if ! docker compose up --build -d; then
+            docker compose ps -a
+            docker compose logs --no-color --tail=300 postgres migrate api web
+            exit 1
+          fi
           docker compose ps -a
           docker compose logs --no-color --tail=100 migrate api
           for attempt in $(seq 1 45); do
