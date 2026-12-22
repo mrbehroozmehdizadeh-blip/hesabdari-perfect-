@@ -54,8 +54,8 @@ CREATE TABLE inventory_movement_tracking(
   (lot_id IS NULL AND serial_id IS NOT NULL AND quantity=1)
  )
 );
-CREATE UNIQUE INDEX uq_inventory_tracking_serial_once
- ON inventory_movement_tracking(tenant_id,company_id,serial_id) WHERE serial_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_inventory_tracking_serial_per_movement
+ ON inventory_movement_tracking(tenant_id,company_id,movement_id,serial_id) WHERE serial_id IS NOT NULL;
 CREATE INDEX ix_inventory_tracking_lot ON inventory_movement_tracking(tenant_id,company_id,lot_id)
  WHERE lot_id IS NOT NULL;
 
