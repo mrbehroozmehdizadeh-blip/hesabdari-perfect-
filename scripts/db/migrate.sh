@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+: "${PGPASSWORD:?PGPASSWORD for the migration role is required}"
 : "${SAMANEH_RUNTIME_PASSWORD:?SAMANEH_RUNTIME_PASSWORD is required}"
 
 psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 \
