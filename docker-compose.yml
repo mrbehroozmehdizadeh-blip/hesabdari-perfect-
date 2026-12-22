@@ -27,6 +27,7 @@ services:
       SAMANEH_RUNTIME_PASSWORD: ${SAMANEH_RUNTIME_PASSWORD:?Set SAMANEH_RUNTIME_PASSWORD in your private .env file}
     volumes:
       - ./database/migrations:/migrations:ro
+      - ./database/tests:/tests:ro
     entrypoint: ["/bin/sh", "-c"]
     command: >-
       set -eu;
@@ -38,7 +39,9 @@ services:
         echo "Applying $$version";
         psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 -v runtime_password="$SAMANEH_RUNTIME_PASSWORD" -f "$migration";
         psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 -c "INSERT INTO public.schema_migrations(version) VALUES ('$$version')";
-      done
+      done;
+      psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 -v runtime_password="$SAMANEH_RUNTIME_PASSWORD" -c "ALTER ROLE samaneh_runtime PASSWORD :'runtime_password'";
+      psql -h postgres -U samaneh_app -d samaneh -v ON_ERROR_STOP=1 -f /tests/runtime_role_security_invariants.sql;
 
   api:
     build:
