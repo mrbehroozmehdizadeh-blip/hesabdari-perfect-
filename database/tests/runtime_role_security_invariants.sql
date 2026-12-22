@@ -3,15 +3,38 @@ DECLARE
     role_row record;
     tenant_table record;
 BEGIN
-    SELECT rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls, rolcanlogin
+    SELECT rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls, rolcanlogin, rolreplication
       INTO role_row FROM pg_roles WHERE rolname='samaneh_runtime';
     IF NOT FOUND THEN RAISE EXCEPTION 'samaneh_runtime role is missing'; END IF;
     IF role_row.rolsuper OR role_row.rolcreatedb OR role_row.rolcreaterole
-       OR role_row.rolinherit OR role_row.rolbypassrls OR NOT role_row.rolcanlogin THEN
+       OR role_row.rolinherit OR role_row.rolbypassrls OR role_row.rolreplication OR NOT role_row.rolcanlogin THEN
         RAISE EXCEPTION 'samaneh_runtime must be LOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT and NOBYPASSRLS';
     END IF;
     IF has_schema_privilege('samaneh_runtime','public','CREATE') THEN
         RAISE EXCEPTION 'samaneh_runtime must not create objects in public schema';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_auth_members
+         WHERE member=(SELECT oid FROM pg_roles WHERE rolname='samaneh_runtime')
+    ) THEN
+        RAISE EXCEPTION 'samaneh_runtime must not inherit or be able to SET ROLE to another role';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relowner=(SELECT oid FROM pg_roles WHERE rolname='samaneh_runtime')
+    ) THEN
+        RAISE EXCEPTION 'samaneh_runtime must not own schema objects';
+    END IF;
+    IF has_table_privilege('samaneh_runtime','public.company_roles','INSERT')
+       OR has_table_privilege('samaneh_runtime','public.company_roles','UPDATE')
+       OR has_table_privilege('samaneh_runtime','public.company_roles','DELETE')
+       OR has_table_privilege('samaneh_runtime','public.role_permissions','INSERT')
+       OR has_table_privilege('samaneh_runtime','public.role_permissions','UPDATE')
+       OR has_table_privilege('samaneh_runtime','public.role_permissions','DELETE')
+       OR has_table_privilege('samaneh_runtime','public.authorization_permissions','INSERT')
+       OR has_table_privilege('samaneh_runtime','public.authorization_permissions','UPDATE')
+       OR has_table_privilege('samaneh_runtime','public.authorization_permissions','DELETE') THEN
+        RAISE EXCEPTION 'Global authorization catalogs must be read-only for samaneh_runtime';
     END IF;
     IF to_regclass('public.schema_migrations') IS NOT NULL
        AND has_table_privilege('samaneh_runtime','public.schema_migrations','SELECT') THEN
@@ -32,8 +55,23 @@ BEGIN
         IF NOT tenant_table.relrowsecurity OR NOT tenant_table.relforcerowsecurity THEN
             RAISE EXCEPTION 'Tenant table public.% must ENABLE and FORCE row-level security',tenant_table.relname;
         END IF;
-        IF NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=tenant_table.oid) THEN
-            RAISE EXCEPTION 'Tenant table public.% has no policy',tenant_table.relname;
+        IF NOT EXISTS (
+            SELECT 1 FROM pg_policy p
+             WHERE p.polrelid=tenant_table.oid
+               AND (
+                   COALESCE(pg_get_expr(p.polqual,p.polrelid),'') ILIKE '%app.tenant_id%'
+                   OR COALESCE(pg_get_expr(p.polwithcheck,p.polrelid),'') ILIKE '%app.tenant_id%'
+               )
+        ) THEN
+            RAISE EXCEPTION 'Tenant table public.% has no policy bound to app.tenant_id',tenant_table.relname;
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM pg_policy p
+             WHERE p.polrelid=tenant_table.oid AND p.polpermissive
+               AND COALESCE(pg_get_expr(p.polqual,p.polrelid),'') NOT ILIKE '%app.tenant_id%'
+               AND COALESCE(pg_get_expr(p.polwithcheck,p.polrelid),'') NOT ILIKE '%app.tenant_id%'
+        ) THEN
+            RAISE EXCEPTION 'Tenant table public.% has a permissive policy without tenant context',tenant_table.relname;
         END IF;
         IF NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'SELECT')
            OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'INSERT')
