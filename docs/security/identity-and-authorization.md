@@ -127,3 +127,13 @@ The development-only manual-token setter now independently checks the build-time
 For an authenticated OIDC browser session, the SPA enforces a 15-minute inactivity timeout. Pointer, keyboard and touch activity reset the inactivity clock. When a background tab becomes visible again, the elapsed time is checked so browser timer throttling cannot silently extend the local session. On timeout, the SPA removes the in-memory OIDC user and access token and returns the UI to the anonymous state, requiring interactive sign-in before operational workspaces can be mounted again.
 
 This is a local browser-session control, not server-side token revocation: an already-issued bearer token may remain cryptographically valid until its exp time. API authorization, short access-token lifetimes and provider-side session controls remain necessary. The timeout does not apply to the explicitly development-only manual-token path. Automatic silent renewal remains disabled; no refresh token is stored by this change.
+
+
+## OIDC inactivity timeout verification (batch 18)
+
+The 15-minute inactivity calculation is isolated in a deterministic helper and covered by Node's built-in test runner. Tests cover the default timeout, elapsed-time arithmetic, the exact expiry boundary, backwards clock movement and invalid inputs. Web CI runs these tests before the TypeScript/Vite production build. These tests verify timeout arithmetic; browser event wiring and identity-provider/server-side revocation remain separate integration concerns.
+
+
+### API identity and membership integration tests (batch 18)
+
+The PostgreSQL-backed account API integration suite now explicitly verifies that requests carrying a correctly signed token are still rejected when either required identity claim (`tenant_id` or `sub`) is absent, that an expired access token receives HTTP 401, and that an inactive company membership receives HTTP 403 even when its stored role is `FINANCE_ADMIN`. These complement the existing cross-tenant isolation and read-only role tests. The tests execute only when `SAMANEH_ACCOUNT_TEST_CONNECTION` points to the dedicated migrated integration database; otherwise the database-backed cases are skipped by the fixture.
