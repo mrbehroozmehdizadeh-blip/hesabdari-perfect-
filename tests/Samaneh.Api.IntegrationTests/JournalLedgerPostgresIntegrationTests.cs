@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -22,7 +23,6 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
     private const string Issuer = "samaneh-journal-ledger-integration-tests";
     private const string Audience = "samaneh-journal-ledger-api";
     private readonly string? _connectionString = Environment.GetEnvironmentVariable("SAMANEH_ACCOUNT_TEST_CONNECTION");
-    private readonly string? _runtimeConnectionString = Environment.GetEnvironmentVariable("SAMANEH_ACCOUNT_TEST_RUNTIME_CONNECTION");
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly Guid _companyId = Guid.NewGuid();
     private readonly Guid _accountantId = Guid.NewGuid();
@@ -113,7 +113,7 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
 
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("ConnectionStrings:Postgres", _runtimeConnectionString ?? _connectionString);
+            builder.UseSetting("ConnectionStrings:Postgres", _connectionString);
             builder.UseSetting("Authentication:SigningKey", SigningKey);
             builder.UseSetting("Authentication:Issuer", Issuer);
             builder.UseSetting("Authentication:Audience", Audience);
@@ -193,8 +193,8 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             using var payload = JsonDocument.Parse(await post.Content.ReadAsStringAsync());
             Assert.Equal("POSTED", payload.RootElement.GetProperty("status").GetString());
             Assert.Equal(2, payload.RootElement.GetProperty("ledgerLines").GetInt64());
-            Assert.Equal(amount, payload.RootElement.GetProperty("debitTotal").GetDecimal());
-            Assert.Equal(amount, payload.RootElement.GetProperty("creditTotal").GetDecimal());
+            Assert.Equal(amount, ReadDecimal(payload.RootElement.GetProperty("debitTotal")));
+            Assert.Equal(amount, ReadDecimal(payload.RootElement.GetProperty("creditTotal")));
         }
 
         using (var details = await accountant.GetAsync($"{journalRoute}{journalId}"))
@@ -211,15 +211,15 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.OK, trialBalance.StatusCode);
             using var payload = JsonDocument.Parse(await trialBalance.Content.ReadAsStringAsync());
             Assert.True(payload.RootElement.GetProperty("isBalanced").GetBoolean());
-            Assert.Equal(amount, payload.RootElement.GetProperty("debitTotal").GetDecimal());
-            Assert.Equal(amount, payload.RootElement.GetProperty("creditTotal").GetDecimal());
+            Assert.Equal(amount, ReadDecimal(payload.RootElement.GetProperty("debitTotal")));
+            Assert.Equal(amount, ReadDecimal(payload.RootElement.GetProperty("creditTotal")));
             var rows = payload.RootElement.GetProperty("rows");
             var cash = rows.EnumerateArray().Single(x => x.GetProperty("accountId").GetGuid() == cashAccountId);
             var equity = rows.EnumerateArray().Single(x => x.GetProperty("accountId").GetGuid() == equityAccountId);
-            Assert.Equal(amount, cash.GetProperty("debit").GetDecimal());
-            Assert.Equal(0m, cash.GetProperty("credit").GetDecimal());
-            Assert.Equal(0m, equity.GetProperty("debit").GetDecimal());
-            Assert.Equal(amount, equity.GetProperty("credit").GetDecimal());
+            Assert.Equal(amount, ReadDecimal(cash.GetProperty("debit")));
+            Assert.Equal(0m, ReadDecimal(cash.GetProperty("credit")));
+            Assert.Equal(0m, ReadDecimal(equity.GetProperty("debit")));
+            Assert.Equal(amount, ReadDecimal(equity.GetProperty("credit")));
         }
 
         using (var activity = await accountant.GetAsync(
@@ -229,8 +229,8 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             using var payload = JsonDocument.Parse(await activity.Content.ReadAsStringAsync());
             Assert.Equal(1, payload.RootElement.GetProperty("totalRows").GetInt64());
             var row = payload.RootElement.GetProperty("rows")[0];
-            Assert.Equal(amount, row.GetProperty("debit").GetDecimal());
-            Assert.Equal(0m, row.GetProperty("credit").GetDecimal());
+            Assert.Equal(amount, ReadDecimal(row.GetProperty("debit")));
+            Assert.Equal(0m, ReadDecimal(row.GetProperty("credit")));
         }
     }
 
@@ -308,7 +308,7 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             closingJournalId = payload.RootElement.GetProperty("id").GetGuid();
             Assert.Equal("CLOSING", payload.RootElement.GetProperty("journalType").GetString());
             Assert.Equal(3, payload.RootElement.GetProperty("lineCount").GetInt32());
-            Assert.Equal(-200m, payload.RootElement.GetProperty("netDebit").GetDecimal());
+            Assert.Equal(-200m, ReadDecimal(payload.RootElement.GetProperty("netDebit")));
         }
 
         using (var submit = await accountant.PostAsync($"{journalRoute}{closingJournalId}/submit", null))
@@ -350,8 +350,8 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             openingJournalId = payload.RootElement.GetProperty("id").GetGuid();
             Assert.Equal("OPENING", payload.RootElement.GetProperty("journalType").GetString());
             Assert.Equal(3, payload.RootElement.GetProperty("lineCount").GetInt32());
-            Assert.Equal(500m, payload.RootElement.GetProperty("debitTotal").GetDecimal());
-            Assert.Equal(500m, payload.RootElement.GetProperty("creditTotal").GetDecimal());
+            Assert.Equal(500m, ReadDecimal(payload.RootElement.GetProperty("debitTotal")));
+            Assert.Equal(500m, ReadDecimal(payload.RootElement.GetProperty("creditTotal")));
         }
 
         using (var submit = await accountant.PostAsync($"{journalRoute}{openingJournalId}/submit", null))
@@ -369,12 +369,17 @@ public sealed class JournalLedgerPostgresIntegrationTests : IAsyncLifetime
             Assert.True(payload.RootElement.GetProperty("matched").GetBoolean());
             Assert.True(payload.RootElement.GetProperty("isBalanced").GetBoolean());
             Assert.True(payload.RootElement.GetProperty("reconciled").GetBoolean());
-            Assert.Equal(500m, payload.RootElement.GetProperty("expectedDebitTotal").GetDecimal());
-            Assert.Equal(500m, payload.RootElement.GetProperty("openingDebitTotal").GetDecimal());
+            Assert.Equal(500m, ReadDecimal(payload.RootElement.GetProperty("expectedDebitTotal")));
+            Assert.Equal(500m, ReadDecimal(payload.RootElement.GetProperty("openingDebitTotal")));
             Assert.Equal("LOCKED", payload.RootElement.GetProperty("sourcePeriodStatus").GetString());
             Assert.Equal("OPEN", payload.RootElement.GetProperty("targetPeriodStatus").GetString());
         }
     }
+
+    private static decimal ReadDecimal(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String
+            ? decimal.Parse(value.GetString()!, CultureInfo.InvariantCulture)
+            : value.GetDecimal();
 
     private async Task<Guid> CreateAccount(
         HttpClient client, string route, string code, string name, int level,
