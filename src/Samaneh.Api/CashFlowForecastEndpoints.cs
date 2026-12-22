@@ -111,6 +111,13 @@ public static class CashFlowForecastEndpoints
                                   AND a.settlement_id=s.id
                            )
                        )
+                       AND NOT EXISTS (
+                           SELECT 1
+                             FROM treasury_instrument_invoice_allocations a
+                             JOIN treasury_instrument_invoice_allocation_reversals r
+                               ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
+                            WHERE a.tenant_id=s.tenant_id AND a.company_id=s.company_id AND a.settlement_id=s.id
+                       )
                      WHERE i.tenant_id=@t AND i.company_id=@c AND i.invoice_date<=@asof
                      GROUP BY i.id
                     HAVING i.grand_total-coalesce(sum(s.amount),0)>0
@@ -269,7 +276,7 @@ public static class CashFlowForecastEndpoints
                 netCashForecast,
                 projectedCashPosition,
                 statusBasis = "INSTRUMENT_STATUS_CURRENT_AT_QUERY_TIME",
-                interpretation = "مانده فاکتور پس از تسویه‌های ثبت‌شده تا تاریخ مبنا محاسبه می‌شود. مبلغ کامل چک فعال نیز به‌عنوان جریان نقدی لحاظ می‌شود؛ تخصیص چک هم‌زمان یک تسویه برای فاکتور ایجاد می‌کند، بنابراین مبلغ تخصیص‌یافته در فاکتور و چک دوبار شمرده نمی‌شود. مانده پیش‌بینی‌شده فقط زمانی ارائه می‌شود که همه حساب‌های بانکی فعال در تاریخ مبنا صورت‌حساب داشته باشند. وضعیت ابزارهای خزانه بر اساس آخرین وضعیت ثبت‌شده در زمان گزارش است و تاریخچه وضعیت گذشته بازسازی نمی‌شود."
+                interpretation = "مانده فاکتور پس از تسویه‌های ثبت‌شده تا تاریخ مبنا و تخصیص‌های فعال محاسبه می‌شود؛ تخصیص معکوس‌شده دوباره به مانده فاکتور بازمی‌گردد. مبلغ کامل چک فعال نیز به‌عنوان جریان نقدی لحاظ می‌شود؛ تخصیص چک هم‌زمان یک تسویه برای فاکتور ایجاد می‌کند، بنابراین مبلغ تخصیص‌یافته در فاکتور و چک دوبار شمرده نمی‌شود. مانده پیش‌بینی‌شده فقط زمانی ارائه می‌شود که همه حساب‌های بانکی فعال در تاریخ مبنا صورت‌حساب داشته باشند. وضعیت ابزارهای خزانه بر اساس آخرین وضعیت ثبت‌شده در زمان گزارش است و تاریخچه وضعیت گذشته بازسازی نمی‌شود."
             });
         }).RequireAuthorization();
     }
