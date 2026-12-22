@@ -17,3 +17,10 @@ The projected cash position is shown only when every active bank account has an 
 An allocated instrument cannot be marked `BOUNCED` or `CANCELLED` while any allocation remains active. The status endpoint requires a reason and, in one database transaction, inserts one full, immutable reversal record per allocation before changing the instrument status. The database trigger independently blocks direct status changes that bypass this reversal process.
 
 A reversal restores the linked settlement to open invoice exposure and the bounced/cancelled instrument is removed from active treasury cash-flow exposure. Reversal records are tenant-scoped, append-only and auditable. Partial reversals are intentionally not supported in this workflow; a full allocation is reversed as one unit.
+
+
+## Invoice exposure after cheque allocation reversal
+
+A bounced/cancelled cheque reverses its linked invoice settlement for operational balance purposes without deleting the original settlement or allocation evidence. Invoice list balances, aging reports and the database settlement-capacity guard exclude settlements whose allocation has an immutable reversal record. This releases the amount for a replacement receipt/payment while preserving the original audit trail.
+
+The settlement list exposes reversal time and reason. A reversed settlement cannot generate a new accounting draft. The database also blocks posting any pre-existing draft against a reversed settlement, and blocks reversing an allocation if its settlement journal is already posted; the posted journal must first be corrected through the journal reversal workflow. These controls keep operational receivables/payables and the posted ledger from diverging.
