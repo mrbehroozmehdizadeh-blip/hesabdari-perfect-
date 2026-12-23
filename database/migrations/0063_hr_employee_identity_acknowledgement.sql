@@ -38,6 +38,9 @@ BEGIN
   END IF;
  ELSIF OLD.review_status='SUBMITTED' AND NEW.review_status='ACKNOWLEDGED' THEN
   IF NEW.acknowledged_at IS NULL OR NEW.acknowledged_by IS NULL THEN RAISE EXCEPTION 'Employee acknowledgement actor and timestamp are required'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM employees e JOIN company_memberships m ON m.tenant_id=e.tenant_id AND m.company_id=e.company_id AND m.user_id=e.user_id AND m.is_active WHERE e.tenant_id=NEW.tenant_id AND e.company_id=NEW.company_id AND e.id=NEW.employee_id AND e.user_id=NEW.acknowledged_by AND e.employee_status='ACTIVE') THEN
+   RAISE EXCEPTION 'Only the active employee account linked to this review may acknowledge it';
+  END IF;
   IF (NEW.overall_rating,NEW.goals,NEW.strengths,NEW.development_areas,NEW.submitted_by,NEW.submitted_at)
    IS DISTINCT FROM (OLD.overall_rating,OLD.goals,OLD.strengths,OLD.development_areas,OLD.submitted_by,OLD.submitted_at)
   THEN RAISE EXCEPTION 'Submitted performance review content is immutable'; END IF;
