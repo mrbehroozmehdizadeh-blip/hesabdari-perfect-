@@ -568,6 +568,7 @@ if (authenticationConfigured)
     CashFlowForecastEndpoints.Map(app);
     TreasuryInvoiceAllocationEndpoints.Map(app);
     BusinessPartnerTreasuryEndpoints.Map(app);
+    ExchangeRateEndpoints.Map(app);
     InvoiceEndpoints.Map(app);
     SourceDocumentJournalEndpoints.Map(app);
     InventoryEndpoints.Map(app);
