@@ -78,5 +78,12 @@ BEGIN
  IF position('Tracked quantity exceeds the inventory movement quantity' in pg_get_functiondef('guard_inventory_movement_tracking()'::regprocedure))=0 THEN
   RAISE EXCEPTION 'Traceability quantities must not exceed the stock movement quantity';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_lot_append_only' AND NOT tgisinternal) OR
+    NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_serial_append_only' AND NOT tgisinternal) THEN
+  RAISE EXCEPTION 'Lot and serial master records must be append-only';
+ END IF;
+ IF has_table_privilege('samaneh_runtime','inventory_lots','UPDATE') OR has_table_privilege('samaneh_runtime','inventory_serials','DELETE') THEN
+  RAISE EXCEPTION 'Runtime role must not mutate lot or serial master identities';
+ END IF;
 END $$;
 ROLLBACK;
