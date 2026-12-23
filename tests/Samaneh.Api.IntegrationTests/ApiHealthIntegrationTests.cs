@@ -68,7 +68,7 @@ public sealed class ApiHealthIntegrationTests : IClassFixture<WebApplicationFact
             "payroll-tax-brackets" => $"/api/companies/{companyId}/payroll/tax-brackets",
             _ => throw new ArgumentOutOfRangeException(nameof(route))
         });
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"Expected Unauthorized but received {(int)response.StatusCode} {response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
     }
 
     [Theory]
