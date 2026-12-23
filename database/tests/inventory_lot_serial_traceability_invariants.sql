@@ -1,6 +1,6 @@
 -- Rollback-only lot/serial traceability and tenant-safe movement invariants.
 BEGIN;
-DO $$$
+DO $$
 DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid();
  w uuid; lot_item uuid; serial_item uuid; doc uuid;
