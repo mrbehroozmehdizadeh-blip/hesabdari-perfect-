@@ -60,7 +60,7 @@ BEGIN
   (tenant_id,company_id,jurisdiction_code,rule_code,rule_name,rule_type,calculation_method,
    rate_percent,effective_from,effective_to,is_active,created_by)
  VALUES(tenant,company,'IR','INCOME-TAX','Income tax replacement','INCOME_TAX','PERCENTAGE',
-        11,'2026-01-01','2026-12-31',true,actor);
+        11,'2026-01-02','2026-12-31',true,actor);
 
  INSERT INTO payroll_tax_brackets
   (id,tenant_id,company_id,jurisdiction_code,lower_bound,upper_bound,rate_percent,
