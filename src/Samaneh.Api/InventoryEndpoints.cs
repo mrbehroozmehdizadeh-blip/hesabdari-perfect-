@@ -12,6 +12,8 @@ public static class InventoryEndpoints
   group.MapPost("/documents",CreateDocument);
   group.MapPost("/documents/{documentId:guid}/post",PostDocument);
   group.MapGet("/movements",Movements);
+  group.MapGet("/items/{itemId:guid}/lots",ListLots);
+  group.MapGet("/items/{itemId:guid}/serials",ListSerials);
   group.MapPost("/items/{itemId:guid}/lots",CreateLot);
   group.MapPost("/items/{itemId:guid}/serials",CreateSerial);
   group.MapGet("/movements/{movementId:guid}/tracking",MovementTracking);
@@ -30,6 +32,22 @@ public static class InventoryEndpoints
   cmd.Parameters.AddWithValue("tenant",tenant.ToString());await cmd.ExecuteNonQueryAsync(ct);
  }
 
+ private static async Task<IResult> ListLots(Guid companyId,Guid itemId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
+  var rows=new List<object>();await using(var q=new NpgsqlCommand("SELECT id,lot_code,manufactured_on,expires_on,supplier_lot_code FROM inventory_lots WHERE tenant_id=@t AND company_id=@c AND item_id=@item ORDER BY lot_code",c,tx)){q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("item",itemId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),code=r.GetString(1),manufacturedOn=r.IsDBNull(2)?null:(DateOnly?)r.GetFieldValue<DateOnly>(2),expiresOn=r.IsDBNull(3)?null:(DateOnly?)r.GetFieldValue<DateOnly>(3),supplierLotCode=r.GetString(4)});}
+  await tx.CommitAsync(ct);return Results.Ok(rows);
+ }
+ private static async Task<IResult> ListSerials(Guid companyId,Guid itemId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
+  var rows=new List<object>();await using(var q=new NpgsqlCommand("SELECT id,serial_number,manufacturer_serial FROM inventory_serials WHERE tenant_id=@t AND company_id=@c AND item_id=@item ORDER BY serial_number",c,tx)){q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("item",itemId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),serialNumber=r.GetString(1),manufacturerSerial=r.GetString(2)});}
+  await tx.CommitAsync(ct);return Results.Ok(rows);
+ }
  private static async Task<IResult> CreateLot(Guid companyId,Guid itemId,InventoryLotInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
   if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
@@ -86,8 +104,8 @@ public static class InventoryEndpoints
   if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
   var warehouses=new List<object>();await using(var cmd=new NpgsqlCommand("SELECT id,warehouse_code,warehouse_name,address,is_active FROM inventory_warehouses WHERE tenant_id=@t AND company_id=@c ORDER BY warehouse_code",c,tx))
   {cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);await using var r=await cmd.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))warehouses.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),address=r.GetString(3),isActive=r.GetBoolean(4)});}
-  var items=new List<object>();await using(var cmd=new NpgsqlCommand("SELECT id,item_code,item_name,unit_code,barcode,category,is_active FROM inventory_items WHERE tenant_id=@t AND company_id=@c ORDER BY item_code",c,tx))
-  {cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);await using var r=await cmd.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))items.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),unit=r.GetString(3),barcode=r.GetString(4),category=r.GetString(5),isActive=r.GetBoolean(6)});}
+  var items=new List<object>();await using(var cmd=new NpgsqlCommand("SELECT id,item_code,item_name,unit_code,barcode,category,is_active,tracking_mode FROM inventory_items WHERE tenant_id=@t AND company_id=@c ORDER BY item_code",c,tx))
+  {cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);await using var r=await cmd.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))items.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),unit=r.GetString(3),barcode=r.GetString(4),category=r.GetString(5),isActive=r.GetBoolean(6),trackingMode=r.GetString(7)});}
   var stock=new List<object>();await using(var cmd=new NpgsqlCommand("""
    SELECT b.warehouse_id,w.warehouse_name,b.item_id,i.item_code,i.item_name,i.unit_code,
           b.quantity::text,b.average_unit_cost::text,(b.quantity*b.average_unit_cost)::text
