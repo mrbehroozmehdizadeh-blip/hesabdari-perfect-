@@ -120,11 +120,15 @@ public static class PayrollStatutoryRuleEndpoints
   {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",ruleId);code=await q.ExecuteScalarAsync(ct) as string;}
   if(code is null)
   {
-   await using var q=new NpgsqlCommand("SELECT rule_code,is_active FROM payroll_statutory_rules WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx);
-   q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",ruleId);
-   await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();
-   if(r.GetBoolean(1)){return Results.Conflict(new{error="قاعده به‌دلیل وضعیت فعلی قابل غیرفعال‌سازی نیست."});}
-   code=r.GetString(0);await tx.CommitAsync(ct);return Results.Ok(new{id=ruleId,code,status="INACTIVE",idempotentReplay=true});
+   bool exists=false,active=false;
+   await using(var q=new NpgsqlCommand("SELECT rule_code,is_active FROM payroll_statutory_rules WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx))
+   {
+    q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",ruleId);
+    await using var r=await q.ExecuteReaderAsync(ct);if(await r.ReadAsync(ct)){exists=true;code=r.GetString(0);active=r.GetBoolean(1);}
+   }
+   if(!exists)return Results.NotFound();
+   if(active)return Results.Conflict(new{error="قاعده به‌دلیل وضعیت فعلی قابل غیرفعال‌سازی نیست."});
+   await tx.CommitAsync(ct);return Results.Ok(new{id=ruleId,code,status="INACTIVE",idempotentReplay=true});
   }
   await Audit(c,tx,t,companyId,a,"PAYROLL_STATUTORY_RULE_RETIRED","PAYROLL_STATUTORY_RULE",ruleId,new{code},ct);
   await tx.CommitAsync(ct);return Results.Ok(new{id=ruleId,code,status="INACTIVE"});
@@ -210,11 +214,15 @@ public static class PayrollStatutoryRuleEndpoints
   {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",bracketId);jurisdiction=await q.ExecuteScalarAsync(ct) as string;}
   if(jurisdiction is null)
   {
-   await using var q=new NpgsqlCommand("SELECT jurisdiction_code,is_active FROM payroll_tax_brackets WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx);
-   q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",bracketId);
-   await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();
-   if(r.GetBoolean(1))return Results.Conflict(new{error="طبقه مالیاتی به‌دلیل وضعیت فعلی قابل غیرفعال‌سازی نیست."});
-   jurisdiction=r.GetString(0);await tx.CommitAsync(ct);return Results.Ok(new{id=bracketId,jurisdictionCode=jurisdiction,status="INACTIVE",idempotentReplay=true});
+   bool exists=false,active=false;
+   await using(var q=new NpgsqlCommand("SELECT jurisdiction_code,is_active FROM payroll_tax_brackets WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx))
+   {
+    q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("id",bracketId);
+    await using var r=await q.ExecuteReaderAsync(ct);if(await r.ReadAsync(ct)){exists=true;jurisdiction=r.GetString(0);active=r.GetBoolean(1);}
+   }
+   if(!exists)return Results.NotFound();
+   if(active)return Results.Conflict(new{error="طبقه مالیاتی به‌دلیل وضعیت فعلی قابل غیرفعال‌سازی نیست."});
+   await tx.CommitAsync(ct);return Results.Ok(new{id=bracketId,jurisdictionCode=jurisdiction,status="INACTIVE",idempotentReplay=true});
   }
   await Audit(c,tx,t,companyId,a,"PAYROLL_TAX_BRACKET_RETIRED","PAYROLL_TAX_BRACKET",bracketId,new{jurisdictionCode=jurisdiction},ct);
   await tx.CommitAsync(ct);return Results.Ok(new{id=bracketId,jurisdictionCode=jurisdiction,status="INACTIVE"});
