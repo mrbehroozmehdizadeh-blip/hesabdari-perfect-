@@ -68,5 +68,15 @@ BEGIN
  EXCEPTION WHEN foreign_key_violation OR raise_exception THEN blocked:=true;
  END;
  IF NOT blocked THEN RAISE EXCEPTION 'Cross-item serial reference was accepted'; END IF;
-END $$;
+END $;
+
+DO $
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_item_tracking_policy' AND NOT tgisinternal) THEN
+  RAISE EXCEPTION 'Tracking policy must be frozen after movement history exists';
+ END IF;
+ IF position('Tracked quantity exceeds the inventory movement quantity' in pg_get_functiondef('guard_inventory_movement_tracking()'::regprocedure))=0 THEN
+  RAISE EXCEPTION 'Traceability quantities must not exceed the stock movement quantity';
+ END IF;
+END $;
 ROLLBACK;
