@@ -9,6 +9,7 @@ public static class ProductionQualityMaintenanceEndpoints
   g.MapGet("/finished-goods-receipts",ListReceipts);
   g.MapGet("/quality-inspections",ListQuality);
   g.MapPost("/quality-inspections",CreateQuality);
+  g.MapGet("/maintenance-dimensions",ListMaintenanceDimensions);
   g.MapGet("/maintenance-orders",ListMaintenance);
   g.MapPost("/maintenance-orders",CreateMaintenance);
   g.MapPost("/maintenance-orders/{orderId:guid}/start",StartMaintenance);
@@ -89,6 +90,15 @@ public static class ProductionQualityMaintenanceEndpoints
   await Audit(c,tx,t,companyId,a,"PRODUCTION_QUALITY_INSPECTION_CREATED","PRODUCTION_QUALITY_INSPECTION",id,new{x.ReceiptId,number,type,status,x.InspectedQuantity,x.AcceptedQuantity,x.RejectedQuantity},ct);
   await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/production/quality-inspections/{id}",new{id,number,status});
  }
+ static async Task<IResult> ListMaintenanceDimensions(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"EQUIPMENT_MAINTENANCE_READ",ct))return Results.Forbid();
+  var centers=new List<object>();await using(var q=new NpgsqlCommand("SELECT id,center_code,center_name FROM cost_centers WHERE tenant_id=@t AND company_id=@c AND is_active ORDER BY center_code",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))centers.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2)});}
+  var elements=new List<object>();await using(var q=new NpgsqlCommand("SELECT id,element_code,element_name,element_type FROM cost_elements WHERE tenant_id=@t AND company_id=@c AND is_active ORDER BY element_code",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))elements.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),type=r.GetString(3)});}
+  await tx.CommitAsync(ct);return Results.Ok(new{costCenters=centers,costElements=elements});
+ }
  static async Task<IResult> ListMaintenance(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
@@ -98,31 +108,33 @@ public static class ProductionQualityMaintenanceEndpoints
   await using(var q=new NpgsqlCommand("""
    SELECT m.id,m.order_number,m.asset_id,a.asset_code,a.asset_name,m.maintenance_type,m.order_status,
           m.scheduled_start,m.scheduled_end,m.actual_start,m.actual_end,m.downtime_hours::text,
-          m.labor_cost::text,m.material_cost::text,m.external_cost::text,m.description
+          m.labor_cost::text,m.material_cost::text,m.external_cost::text,m.description,m.cost_center_id,cc.center_code,cc.center_name,m.cost_element_id,ce.element_code,ce.element_name
      FROM equipment_maintenance_orders m
      JOIN fixed_assets a ON a.tenant_id=m.tenant_id AND a.company_id=m.company_id AND a.id=m.asset_id
+     LEFT JOIN cost_centers cc ON cc.tenant_id=m.tenant_id AND cc.company_id=m.company_id AND cc.id=m.cost_center_id
+     LEFT JOIN cost_elements ce ON ce.tenant_id=m.tenant_id AND ce.company_id=m.company_id AND ce.id=m.cost_element_id
     WHERE m.tenant_id=@t AND m.company_id=@c ORDER BY m.scheduled_start DESC,m.order_number
    """,c,tx))
-  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),number=r.GetString(1),assetId=r.GetGuid(2),assetCode=r.GetString(3),assetName=r.GetString(4),type=r.GetString(5),status=r.GetString(6),scheduledStart=r.GetFieldValue<DateOnly>(7),scheduledEnd=r.GetFieldValue<DateOnly>(8),actualStart=r.IsDBNull(9)?null:(DateTime?)r.GetDateTime(9),actualEnd=r.IsDBNull(10)?null:(DateTime?)r.GetDateTime(10),downtimeHours=r.GetString(11),laborCost=r.GetString(12),materialCost=r.GetString(13),externalCost=r.GetString(14),description=r.GetString(15)});}
+  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),number=r.GetString(1),assetId=r.GetGuid(2),assetCode=r.GetString(3),assetName=r.GetString(4),type=r.GetString(5),status=r.GetString(6),scheduledStart=r.GetFieldValue<DateOnly>(7),scheduledEnd=r.GetFieldValue<DateOnly>(8),actualStart=r.IsDBNull(9)?null:(DateTime?)r.GetDateTime(9),actualEnd=r.IsDBNull(10)?null:(DateTime?)r.GetDateTime(10),downtimeHours=r.GetString(11),laborCost=r.GetString(12),materialCost=r.GetString(13),externalCost=r.GetString(14),description=r.GetString(15),costCenterId=r.IsDBNull(16)?null:(Guid?)r.GetGuid(16),costCenterCode=r.IsDBNull(17)?null:r.GetString(17),costCenterName=r.IsDBNull(18)?null:r.GetString(18),costElementId=r.IsDBNull(19)?null:(Guid?)r.GetGuid(19),costElementCode=r.IsDBNull(20)?null:r.GetString(20),costElementName=r.IsDBNull(21)?null:r.GetString(21)});}
   await tx.CommitAsync(ct);return Results.Ok(rows);
  }
  static async Task<IResult> CreateMaintenance(Guid companyId,MaintenanceOrderInput x,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
   var number=x.Number?.Trim();var type=x.Type?.Trim().ToUpperInvariant();var description=x.Description?.Trim()??"";
-  if(x.AssetId==Guid.Empty||string.IsNullOrWhiteSpace(number)||number.Length>60||type is not("PREVENTIVE" or "CORRECTIVE")||x.ScheduledEnd<x.ScheduledStart||description.Length>1000)
+  if(x.AssetId==Guid.Empty||x.CostCenterId==Guid.Empty||x.CostElementId==Guid.Empty||string.IsNullOrWhiteSpace(number)||number.Length>60||type is not("PREVENTIVE" or "CORRECTIVE")||x.ScheduledEnd<x.ScheduledStart||description.Length>1000)
    return Results.BadRequest(new{error="مشخصات دستورکار و بازه برنامه‌ریزی معتبر نیست."});
   await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
   if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"EQUIPMENT_MAINTENANCE_MANAGE",ct))return Results.Forbid();
   var id=Guid.NewGuid();
   try
   {
-   await using var q=new NpgsqlCommand("INSERT INTO equipment_maintenance_orders(id,tenant_id,company_id,asset_id,order_number,maintenance_type,scheduled_start,scheduled_end,description,created_by) VALUES(@id,@t,@c,@asset,@number,@type,@start,@end,@description,@actor)",c,tx);
-   q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("asset",x.AssetId);q.Parameters.AddWithValue("number",number!);q.Parameters.AddWithValue("type",type!);q.Parameters.AddWithValue("start",x.ScheduledStart);q.Parameters.AddWithValue("end",x.ScheduledEnd);q.Parameters.AddWithValue("description",description);q.Parameters.AddWithValue("actor",a);await q.ExecuteNonQueryAsync(ct);
+   await using var q=new NpgsqlCommand("INSERT INTO equipment_maintenance_orders(id,tenant_id,company_id,asset_id,order_number,maintenance_type,scheduled_start,scheduled_end,description,cost_center_id,cost_element_id,created_by) SELECT @id,@t,@c,a.id,@number,@type,@start,@end,@description,cc.id,ce.id,@actor FROM fixed_assets a JOIN cost_centers cc ON cc.tenant_id=a.tenant_id AND cc.company_id=a.company_id AND cc.id=@center AND cc.is_active JOIN cost_elements ce ON ce.tenant_id=a.tenant_id AND ce.company_id=a.company_id AND ce.id=@element AND ce.is_active WHERE a.tenant_id=@t AND a.company_id=@c AND a.id=@asset",c,tx);
+   q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("asset",x.AssetId);q.Parameters.AddWithValue("center",x.CostCenterId);q.Parameters.AddWithValue("element",x.CostElementId);q.Parameters.AddWithValue("number",number!);q.Parameters.AddWithValue("type",type!);q.Parameters.AddWithValue("start",x.ScheduledStart);q.Parameters.AddWithValue("end",x.ScheduledEnd);q.Parameters.AddWithValue("description",description);q.Parameters.AddWithValue("actor",a);if(await q.ExecuteNonQueryAsync(ct)!=1)return Results.BadRequest(new{error="دارایی، مرکز هزینه یا عنصر هزینه فعال متعلق به این شرکت یافت نشد."});
   }
   catch(PostgresException e) when(e.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.CheckViolation or PostgresErrorCodes.RaiseException)
-  {return Results.Conflict(new{error="شماره دستورکار تکراری است یا دارایی انتخاب‌شده معتبر نیست."});}
-  await Audit(c,tx,t,companyId,a,"EQUIPMENT_MAINTENANCE_CREATED","EQUIPMENT_MAINTENANCE_ORDER",id,new{x.AssetId,number,type,x.ScheduledStart,x.ScheduledEnd},ct);
+  {return Results.Conflict(new{error="شماره دستورکار تکراری است یا ابعاد هزینه/دارایی انتخاب‌شده معتبر نیست."});}
+  await Audit(c,tx,t,companyId,a,"EQUIPMENT_MAINTENANCE_CREATED","EQUIPMENT_MAINTENANCE_ORDER",id,new{x.AssetId,x.CostCenterId,x.CostElementId,number,type,x.ScheduledStart,x.ScheduledEnd},ct);
   await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/production/maintenance-orders/{id}",new{id,number,status="PLANNED"});
  }
  static Task<IResult> StartMaintenance(Guid companyId,Guid orderId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
@@ -153,5 +165,5 @@ public static class ProductionQualityMaintenanceEndpoints
  }
 }
 public sealed record QualityInspectionInput(Guid ReceiptId,string? Number,string? Type,decimal InspectedQuantity,decimal AcceptedQuantity,decimal RejectedQuantity,string? Status,string? DefectCode,string? Notes);
-public sealed record MaintenanceOrderInput(Guid AssetId,string? Number,string? Type,DateOnly ScheduledStart,DateOnly ScheduledEnd,string? Description);
+public sealed record MaintenanceOrderInput(Guid AssetId,string? Number,string? Type,Guid CostCenterId,Guid CostElementId,DateOnly ScheduledStart,DateOnly ScheduledEnd,string? Description);
 public sealed record MaintenanceCompletionInput(decimal DowntimeHours,decimal LaborCost,decimal MaterialCost,decimal ExternalCost);
