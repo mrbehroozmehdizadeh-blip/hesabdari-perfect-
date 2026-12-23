@@ -569,6 +569,7 @@ if (authenticationConfigured)
     TreasuryInvoiceAllocationEndpoints.Map(app);
     BusinessPartnerTreasuryEndpoints.Map(app);
     ExchangeRateEndpoints.Map(app);
+    CrmEndpoints.Map(app);
     InvoiceEndpoints.Map(app);
     SourceDocumentJournalEndpoints.Map(app);
     InventoryEndpoints.Map(app);
