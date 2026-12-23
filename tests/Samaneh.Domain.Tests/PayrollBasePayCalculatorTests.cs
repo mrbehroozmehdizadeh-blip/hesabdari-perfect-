@@ -42,3 +42,35 @@ public sealed class PayrollBasePayCalculatorTests
             PayrollBasePayCalculator.Calculate("HOURLY", 100m, 0m, 220m, 20m, 0m, 170m));
     }
 }
+
+
+public sealed class PayrollTaxBracketCalculatorTests
+{
+    [Fact]
+    public void UsesHalfOpenTaxBracketRanges()
+    {
+        Assert.True(PayrollTaxBracketCalculator.Contains(0m, 0m, 100m));
+        Assert.True(PayrollTaxBracketCalculator.Contains(99.99m, 0m, 100m));
+        Assert.False(PayrollTaxBracketCalculator.Contains(100m, 0m, 100m));
+        Assert.True(PayrollTaxBracketCalculator.Contains(100m, 100m, 200m));
+        Assert.True(PayrollTaxBracketCalculator.Contains(199.99m, 100m, 200m));
+        Assert.False(PayrollTaxBracketCalculator.Contains(200m, 100m, 200m));
+    }
+
+    [Fact]
+    public void SupportsUnboundedFinalBracket()
+    {
+        Assert.False(PayrollTaxBracketCalculator.Contains(99.99m, 100m, null));
+        Assert.True(PayrollTaxBracketCalculator.Contains(100m, 100m, null));
+        Assert.True(PayrollTaxBracketCalculator.Contains(1000000m, 100m, null));
+    }
+
+    [Fact]
+    public void RejectsEmptyOrReversedBracket()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            PayrollTaxBracketCalculator.Contains(100m, 100m, 100m));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            PayrollTaxBracketCalculator.Contains(100m, 200m, 100m));
+    }
+}
