@@ -1,6 +1,6 @@
 -- Rollback-only production quality and equipment maintenance schema invariants.
 BEGIN;
-DO $$$
+DO $$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE tablename='production_quality_inspections' AND policyname='tenant_production_quality_inspections') THEN
   RAISE EXCEPTION 'Production quality inspections must be tenant isolated';
