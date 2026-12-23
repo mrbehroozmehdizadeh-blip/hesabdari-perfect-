@@ -29,5 +29,20 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='ck_equipment_maintenance_lifecycle') THEN
   RAISE EXCEPTION 'Maintenance lifecycle metadata constraint is missing';
  END IF;
-END $$;
+END $;
+
+DO $
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='equipment_maintenance_orders' AND column_name='cost_center_id') OR
+    NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='equipment_maintenance_orders' AND column_name='cost_element_id') THEN
+  RAISE EXCEPTION 'Maintenance cost dimensions are missing';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='fk_equipment_maintenance_cost_center') OR
+    NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='fk_equipment_maintenance_cost_element') THEN
+  RAISE EXCEPTION 'Maintenance cost dimensions must be company-scoped foreign keys';
+ END IF;
+ IF position('Maintenance order requires a cost center and cost element' in pg_get_functiondef('guard_equipment_maintenance_order()'::regprocedure))=0 THEN
+  RAISE EXCEPTION 'Maintenance order creation must require cost dimensions';
+ END IF;
+END $;
 ROLLBACK;
