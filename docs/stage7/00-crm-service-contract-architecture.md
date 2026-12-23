@@ -1,0 +1,54 @@
+# Stage 7 — CRM, service, contracts and stakeholder collaboration
+
+## Architectural decision
+
+Stage 7 extends the existing business-partner and source-document capabilities. It MUST NOT create a second customer, supplier, counterparty, invoice, or accounting-document master.
+
+Existing integration points verified on the stage-5 baseline:
+- `business_partners` is the tenant/company-scoped master for CUSTOMER, SUPPLIER, and BOTH counterparties.
+- `BusinessPartnerTreasuryEndpoints` owns partner maintenance and permission checks.
+- Invoice, inventory, and treasury source-document accounting drafts are exposed through `SourceDocumentJournalEndpoints`.
+- Existing invoices, settlements, purchase/inventory records, treasury instruments, and audit events remain authoritative in their own modules.
+
+## Delivery batches
+
+### Batch 29 — CRM relationship foundation
+- Extend the existing partner identity with contact persons, communication preferences, relationship classifications, and consent/retention metadata where legally applicable.
+- Add leads, opportunities, pipeline stages, activities, and interaction history.
+- A lead may be converted to or linked with exactly one existing business partner; conversion must be transactional and idempotent.
+- Opportunity links use existing partner IDs and existing source IDs; never copy invoice, order, or accounting balances into CRM.
+- Tenant isolation, company scope, explicit permissions, audit events, optimistic concurrency, and duplicate-detection rules are mandatory.
+
+### Batch 30 — Customer service and after-sales
+- Service cases/tickets, category, priority, owner, status, SLA clock, escalation, resolution and customer feedback.
+- Warranty, installation, repair, parts usage, and service visits link to existing products/inventory, partners, contracts, and projects by source identifiers.
+- SLA pause/resume and status transitions are server-validated and audited.
+
+### Batch 31 — Contract lifecycle
+- Contract header, counterparties, versioned terms, amendments, obligations, milestones, renewal, termination, and approval.
+- Immutable approved versions; amendments create a new version.
+- Contract milestones may reference project, invoice, purchase order, delivery, and payment source records; no duplicate financial ledger.
+
+### Batch 32 — Document and correspondence
+- Metadata, version history, checksum, classification, retention, access policy, and links to business records.
+- Store binary objects through the repository's configured storage abstraction; do not put file bytes in business tables.
+- Incoming/outgoing correspondence, assignment, routing, response deadlines, and audit trail.
+- Access checks must validate tenant, company, record relationship, and document classification.
+
+### Batch 33 — Supplier collaboration and stakeholder portal
+- Supplier onboarding, qualification, RFQ/quotation, scorecards, PO acknowledgement, delivery scheduling, and quality claims.
+- Restricted external identities can access only explicitly shared records and actions.
+- Portal actions must invoke the authoritative purchasing, sales, inventory, contract, and service workflows rather than duplicate their data.
+
+## Cross-cutting acceptance criteria
+
+1. Every new table is tenant-isolated with forced row-level security and company-scoped foreign keys.
+2. Runtime roles receive least-privilege grants; all writes are permission-checked and audited.
+3. Every workflow uses stable source IDs and idempotency keys where retries are possible.
+4. No duplicate partner, invoice, purchase order, inventory movement, payment, or journal master is introduced.
+5. API validation, database invariants, integration tests, and at least one cross-module end-to-end scenario are required per batch.
+6. Statuses are reported separately as designed, implemented, tested, accepted, and production-ready. A UI or migration alone does not satisfy completion.
+
+## First implementation boundary
+
+Batch 29 should begin with a schema/API slice for CRM contacts, leads, opportunities, pipeline stages, and activities, reusing `business_partners`. The first vertical slice must include tenant/company isolation, permissions, audit, duplicate protection, and tests before frontend expansion.
