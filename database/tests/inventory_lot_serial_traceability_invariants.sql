@@ -34,14 +34,32 @@ BEGIN
 
  INSERT INTO inventory_movement_tracking(tenant_id,company_id,movement_id,item_id,lot_id,quantity)
  VALUES(t,c,lot_movement,lot_item,lot_id,20);
+ blocked:=false;
+ BEGIN
+  INSERT INTO inventory_movement_tracking(tenant_id,company_id,movement_id,item_id,lot_id,quantity)
+  VALUES(t,c,lot_movement,lot_item,lot_id,1);
+ EXCEPTION WHEN raise_exception THEN blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Lot traceability quantity exceeded the stock movement quantity'; END IF;
  INSERT INTO inventory_movement_tracking(tenant_id,company_id,movement_id,item_id,serial_id,quantity)
  VALUES(t,c,serial_movement,serial_item,serial_id,1);
+ INSERT INTO inventory_movement_tracking_completions(tenant_id,company_id,movement_id,item_id,completed_by)
+ VALUES(t,c,lot_movement,lot_item,actor);
+ IF NOT EXISTS(SELECT 1 FROM inventory_movement_tracking_completions WHERE tenant_id=t AND company_id=c AND movement_id=lot_movement) THEN
+  RAISE EXCEPTION 'Exact lot coverage could not be finalized';
+ END IF;
+ blocked:=false;
+ BEGIN
+  UPDATE inventory_items SET tracking_mode='NONE' WHERE tenant_id=t AND company_id=c AND id=lot_item;
+ EXCEPTION WHEN raise_exception THEN blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Tracking policy changed after stock movement history existed'; END IF;
 
  blocked:=false;
  BEGIN
   INSERT INTO inventory_movement_tracking(tenant_id,company_id,movement_id,item_id,serial_id,quantity)
   VALUES(t,c,serial_movement,serial_item,serial_id,1);
- EXCEPTION WHEN unique_violation THEN blocked:=true;
+ EXCEPTION WHEN unique_violation OR raise_exception THEN blocked:=true;
  END;
  IF NOT blocked THEN RAISE EXCEPTION 'A serial number was assigned to more than one movement'; END IF;
 
@@ -68,5 +86,31 @@ BEGIN
  EXCEPTION WHEN foreign_key_violation OR raise_exception THEN blocked:=true;
  END;
  IF NOT blocked THEN RAISE EXCEPTION 'Cross-item serial reference was accepted'; END IF;
+END $$;
+
+DO $$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_item_tracking_policy' AND NOT tgisinternal) THEN
+  RAISE EXCEPTION 'Tracking policy must be frozen after movement history exists';
+ END IF;
+ IF position('Tracked quantity exceeds the inventory movement quantity' in pg_get_functiondef('guard_inventory_movement_tracking()'::regprocedure))=0 THEN
+  RAISE EXCEPTION 'Traceability quantities must not exceed the stock movement quantity';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_lot_append_only' AND NOT tgisinternal) OR
+    NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_serial_append_only' AND NOT tgisinternal) THEN
+  RAISE EXCEPTION 'Lot and serial master records must be append-only';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_tracking_completion_guard' AND NOT tgisinternal) THEN
+  RAISE EXCEPTION 'Traceability completion must be guarded by the database';
+ END IF;
+ IF EXISTS(SELECT 1 FROM pg_class WHERE relname='inventory_movement_tracking_completions' AND (NOT relrowsecurity OR NOT relforcerowsecurity)) THEN
+  RAISE EXCEPTION 'Traceability completion records must force tenant RLS';
+ END IF;
+ IF position('Traceability must cover the exact inventory movement quantity' in pg_get_functiondef('guard_inventory_movement_tracking_completion()'::regprocedure))=0 THEN
+  RAISE EXCEPTION 'Movement traceability completion must require exact quantity coverage';
+ END IF;
+ IF has_table_privilege('samaneh_runtime','inventory_lots','UPDATE') OR has_table_privilege('samaneh_runtime','inventory_serials','DELETE') THEN
+  RAISE EXCEPTION 'Runtime role must not mutate lot or serial master identities';
+ END IF;
 END $$;
 ROLLBACK;

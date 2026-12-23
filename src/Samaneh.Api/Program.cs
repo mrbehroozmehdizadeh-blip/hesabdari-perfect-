@@ -581,6 +581,8 @@ if (authenticationConfigured)
     ProductionFinishedGoodsEndpoints.Map(app);
     ProductionWipEndpoints.Map(app);
     ProductionCostAnalysisEndpoints.Map(app);
+    ProductionQualityMaintenanceEndpoints.Map(app);
+    HrDevelopmentEndpoints.Map(app);
     PayrollEndpoints.Map(app);
     PayrollCalendarEndpoints.Map(app);
     PayrollCalculationEndpoints.Map(app);
