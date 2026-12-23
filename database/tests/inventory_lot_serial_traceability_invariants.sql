@@ -95,6 +95,15 @@ BEGIN
     NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_serial_append_only' AND NOT tgisinternal) THEN
   RAISE EXCEPTION 'Lot and serial master records must be append-only';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_inventory_tracking_completion_guard' AND NOT tgisinternal) THEN
+  RAISE EXCEPTION 'Traceability completion must be guarded by the database';
+ END IF;
+ IF EXISTS(SELECT 1 FROM pg_class WHERE relname='inventory_movement_tracking_completions' AND (NOT relrowsecurity OR NOT relforcerowsecurity)) THEN
+  RAISE EXCEPTION 'Traceability completion records must force tenant RLS';
+ END IF;
+ IF position('Traceability must cover the exact inventory movement quantity' in pg_get_functiondef('guard_inventory_movement_tracking_completion()'::regprocedure))=0 THEN
+  RAISE EXCEPTION 'Movement traceability completion must require exact quantity coverage';
+ END IF;
  IF has_table_privilege('samaneh_runtime','inventory_lots','UPDATE') OR has_table_privilege('samaneh_runtime','inventory_serials','DELETE') THEN
   RAISE EXCEPTION 'Runtime role must not mutate lot or serial master identities';
  END IF;
