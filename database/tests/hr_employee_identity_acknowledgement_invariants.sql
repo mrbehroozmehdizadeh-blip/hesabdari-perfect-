@@ -1,6 +1,6 @@
 -- Rollback-only checks for employee identity ownership of performance acknowledgements.
 BEGIN;
-DO $$$
+DO $$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='employees' AND column_name='user_id') THEN
   RAISE EXCEPTION 'Employee identity link is missing';
