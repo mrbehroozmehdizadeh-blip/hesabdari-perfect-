@@ -30,9 +30,9 @@ BEGIN
   WHERE cc.currency_code=c.functional_currency AND cc.is_functional) THEN
   RAISE EXCEPTION 'Every company functional currency must be registered';
  END IF;
-END $;
+END $$;
 
-DO $
+DO $$
 DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); usd_rate uuid:=gen_random_uuid();
  actor uuid:=gen_random_uuid(); blocked boolean;
@@ -65,5 +65,5 @@ BEGIN
  EXCEPTION WHEN raise_exception THEN blocked:=true;
  END;
  IF NOT blocked THEN RAISE EXCEPTION 'FX snapshot accepted a rate different from its source quote'; END IF;
-END $;
+END $$;
 ROLLBACK;
