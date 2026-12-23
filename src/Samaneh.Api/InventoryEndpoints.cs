@@ -12,6 +12,10 @@ public static class InventoryEndpoints
   group.MapPost("/documents",CreateDocument);
   group.MapPost("/documents/{documentId:guid}/post",PostDocument);
   group.MapGet("/movements",Movements);
+  group.MapPost("/items/{itemId:guid}/lots",CreateLot);
+  group.MapPost("/items/{itemId:guid}/serials",CreateSerial);
+  group.MapGet("/movements/{movementId:guid}/tracking",MovementTracking);
+  group.MapPost("/movements/{movementId:guid}/tracking",AttachMovementTracking);
  }
 
  private static bool Identity(ClaimsPrincipal p,out Guid tenant,out Guid actor)
@@ -112,16 +116,16 @@ public static class InventoryEndpoints
  private static async Task<IResult> CreateItem(Guid companyId,InventoryItemInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
   if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
-  var code=input.Code?.Trim();var name=input.Name?.Trim();var unit=input.Unit?.Trim();var barcode=input.Barcode?.Trim()??"";var category=input.Category?.Trim()??"";
-  if(string.IsNullOrWhiteSpace(code)||code.Length>60||string.IsNullOrWhiteSpace(name)||name.Length>200||string.IsNullOrWhiteSpace(unit)||unit.Length>24||barcode.Length>80||category.Length>100)
+  var code=input.Code?.Trim();var name=input.Name?.Trim();var unit=input.Unit?.Trim();var barcode=input.Barcode?.Trim()??"";var category=input.Category?.Trim()??"";var tracking=(input.TrackingMode??"NONE").Trim().ToUpperInvariant();
+  if(string.IsNullOrWhiteSpace(code)||code.Length>60||string.IsNullOrWhiteSpace(name)||name.Length>200||string.IsNullOrWhiteSpace(unit)||unit.Length>24||barcode.Length>80||category.Length>100||tracking is not("NONE" or "LOT" or "SERIAL"))
    return Results.ValidationProblem(new Dictionary<string,string[]>{{"item",["کد، نام، واحد یا مشخصات کالا معتبر نیست."]}});
   await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
   if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_MANAGE",ct))return Results.Forbid();
-  var id=Guid.NewGuid();try{await using var cmd=new NpgsqlCommand("INSERT INTO inventory_items(id,tenant_id,company_id,item_code,item_name,unit_code,barcode,category,created_by) VALUES(@id,@t,@c,@code,@name,@unit,@barcode,@category,@actor)",c,tx);
-   cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("code",code!);cmd.Parameters.AddWithValue("name",name!);cmd.Parameters.AddWithValue("unit",unit!);cmd.Parameters.AddWithValue("barcode",barcode);cmd.Parameters.AddWithValue("category",category);cmd.Parameters.AddWithValue("actor",actor);await cmd.ExecuteNonQueryAsync(ct);
+  var id=Guid.NewGuid();try{await using var cmd=new NpgsqlCommand("INSERT INTO inventory_items(id,tenant_id,company_id,item_code,item_name,unit_code,barcode,category,tracking_mode,created_by) VALUES(@id,@t,@c,@code,@name,@unit,@barcode,@category,@tracking,@actor)",c,tx);
+   cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("code",code!);cmd.Parameters.AddWithValue("name",name!);cmd.Parameters.AddWithValue("unit",unit!);cmd.Parameters.AddWithValue("barcode",barcode);cmd.Parameters.AddWithValue("category",category);cmd.Parameters.AddWithValue("tracking",tracking);cmd.Parameters.AddWithValue("actor",actor);await cmd.ExecuteNonQueryAsync(ct);
   }catch(PostgresException ex)when(ex.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="کد کالا یا بارکد در این شرکت تکراری است."});}
-  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_ITEM_CREATED","INVENTORY_ITEM",id,new{code,name,unit},ct);await tx.CommitAsync(ct);
-  return Results.Created($"/api/companies/{companyId}/inventory/items/{id}",new{id,code,name,unit,barcode,category,isActive=true});
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_ITEM_CREATED","INVENTORY_ITEM",id,new{code,name,unit,tracking},ct);await tx.CommitAsync(ct);
+  return Results.Created($"/api/companies/{companyId}/inventory/items/{id}",new{id,code,name,unit,barcode,category,trackingMode=tracking,isActive=true});
  }
  private static async Task<IResult> CreateDocument(Guid companyId,InventoryDocumentInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
@@ -196,7 +200,7 @@ public static class InventoryEndpoints
  {await using var cmd=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@a,@type,@entity,@id,@payload::jsonb)",c,tx);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("a",actor);cmd.Parameters.AddWithValue("type",type);cmd.Parameters.AddWithValue("entity",entity);cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("payload",System.Text.Json.JsonSerializer.Serialize(payload));await cmd.ExecuteNonQueryAsync(ct);}
 }
 public sealed record InventoryWarehouseInput(string? Code,string? Name,string? Address);
-public sealed record InventoryItemInput(string? Code,string? Name,string? Unit,string? Barcode,string? Category);
+public sealed record InventoryItemInput(string? Code,string? Name,string? Unit,string? Barcode,string? Category,string? TrackingMode="NONE");
 public sealed record InventoryDocumentInput(string? Number,string? Type,DateOnly DocumentDate,Guid SourceWarehouseId,Guid? DestinationWarehouseId,string? Description,List<InventoryDocumentLineInput>? Lines);
 public sealed record InventoryDocumentLineInput(Guid ItemId,string Quantity,string? UnitCost);
 
