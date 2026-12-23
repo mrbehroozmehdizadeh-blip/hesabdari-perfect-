@@ -37,6 +37,7 @@ BEGIN
  INSERT INTO tenants(id,tenant_code,display_name) VALUES(t,'FX-'||replace(t::text,'-',''),'FX invariant test');
  INSERT INTO companies(id,tenant_id,company_code,legal_name,functional_currency)
  VALUES(c,t,'FX-TEST','FX test company','IRR');
+ PERFORM set_config('app.tenant_id',t::text,true);
  IF NOT EXISTS(SELECT 1 FROM company_currencies WHERE tenant_id=t AND company_id=c AND currency_code='IRR' AND is_functional) THEN
   RAISE EXCEPTION 'New company functional currency was not seeded';
  END IF;
