@@ -7,7 +7,7 @@ public static class FixedAssetEndpoints
  {
   var g=app.MapGroup("/api/companies/{companyId:guid}/fixed-assets").RequireAuthorization();
   g.MapGet("/",List);g.MapPost("/account-mapping",SetMapping);g.MapPost("/register",Register);
-  g.MapPost("/{assetId:guid}/depreciation",Depreciate);g.MapPost("/{assetId:guid}/impairment",Impair);
+  g.MapGet("/{assetId:guid}/depreciation-schedule",DepreciationSchedule);g.MapPost("/{assetId:guid}/depreciation",Depreciate);g.MapPost("/{assetId:guid}/impairment",Impair);
   g.MapPost("/{assetId:guid}/disposal",Dispose);g.MapPost("/{assetId:guid}/transfer",Transfer);
  }
  static async Task<IResult> List(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
@@ -39,6 +39,37 @@ public static class FixedAssetEndpoints
    var journal=await CreateJournal(c,tx,t,companyId,a,x.FiscalPeriodId,x.AcquisitionDate,currency,"ثبت دارایی "+code,eventId,lines,ct);
    await Audit(c,tx,t,companyId,a,"FIXED_ASSET_REGISTERED","FIXED_ASSET",assetId,new{code,cost=x.Cost,journalEntryId=journal},ct);await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/fixed-assets/{assetId}",new{id=assetId,eventId,journalEntryId=journal,status="ACTIVE"});
   }catch(PostgresException e)when(e.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="کد دارایی یا شماره سند تکراری است."});}
+ }
+ static async Task<IResult> DepreciationSchedule(Guid companyId,Guid assetId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"FIXED_ASSETS_READ",ct))return Results.Forbid();
+  var asset=await ReadAsset(c,tx,t,companyId,assetId,false,ct);
+  if(asset is null)return Results.NotFound();
+  if(asset.Value.Status!="ACTIVE")return Results.Conflict(new{error="برای دارایی واگذارشده برنامه استهلاک جدید صادر نمی‌شود."});
+  var totals=await Totals(c,tx,t,companyId,assetId,ct);
+  var remainingMonths=Math.Max(0,asset.Value.Life-totals.DepreciatedMonths);
+  var bookValue=Math.Max(0,asset.Value.Cost-totals.Depreciation-totals.Impairment);
+  var depreciableBase=Math.Max(0,bookValue-asset.Value.Residual);
+  var firstDate=asset.Value.AcquisitionDate;
+  await using(var q=new NpgsqlCommand("SELECT max(period_end) FROM fixed_asset_events WHERE tenant_id=@t AND company_id=@c AND asset_id=@asset AND event_type='DEPRECIATION'",c,tx)){
+   q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("asset",assetId);
+   var last=await q.ExecuteScalarAsync(ct);
+   if(last is DateOnly d)firstDate=d.AddDays(1);
+  }
+  var cursor=new DateOnly(firstDate.Year,firstDate.Month,1);
+  var monthly=remainingMonths==0?0:decimal.Round(depreciableBase/remainingMonths,8,MidpointRounding.AwayFromZero);
+  var rows=new List<object>();var remaining=depreciableBase;var cumulative=totals.Depreciation;
+  for(var i=0;i<remainingMonths;i++){
+   var next=cursor.AddMonths(1);var end=next.AddDays(-1);
+   var amount=i==remainingMonths-1?remaining:Math.Min(monthly,remaining);
+   amount=decimal.Round(amount,8,MidpointRounding.AwayFromZero);
+   remaining=Math.Max(0,remaining-amount);cumulative+=amount;
+   rows.Add(new{sequence=i+1,periodStart=cursor,periodEnd=end,months=1,plannedDepreciation=amount.ToString(System.Globalization.CultureInfo.InvariantCulture),accumulatedDepreciation=cumulative.ToString(System.Globalization.CultureInfo.InvariantCulture),projectedBookValue=(asset.Value.Cost-cumulative-totals.Impairment).ToString(System.Globalization.CultureInfo.InvariantCulture)});
+   cursor=next;
+  }
+  await tx.CommitAsync(ct);
+  return Results.Ok(new{assetId,method="STRAIGHT_LINE_REMAINING_BOOK_VALUE",acquisitionCost=asset.Value.Cost.ToString(System.Globalization.CultureInfo.InvariantCulture),residualValue=asset.Value.Residual.ToString(System.Globalization.CultureInfo.InvariantCulture),currentBookValue=bookValue.ToString(System.Globalization.CultureInfo.InvariantCulture),remainingDepreciableBase=depreciableBase.ToString(System.Globalization.CultureInfo.InvariantCulture),remainingMonths,monthlyDepreciation=monthly.ToString(System.Globalization.CultureInfo.InvariantCulture),schedule=rows});
  }
  static async Task<IResult> Depreciate(Guid companyId,Guid assetId,DepreciationInput x,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct){
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();if(x.FiscalPeriodId==Guid.Empty||x.PeriodMonths is <1 or >1200||x.PeriodStart is null||x.PeriodEnd is null||x.PeriodEnd<x.PeriodStart||string.IsNullOrWhiteSpace(x.DocumentNumber)||x.DocumentNumber.Length>60)return Results.BadRequest(new{error="دوره مالی، بازه استهلاک و شماره سند معتبر الزامی است."});
