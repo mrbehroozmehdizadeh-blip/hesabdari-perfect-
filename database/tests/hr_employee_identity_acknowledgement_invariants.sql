@@ -1,6 +1,6 @@
 -- Rollback-only checks for employee identity ownership of performance acknowledgements.
 BEGIN;
-DO $$
+DO $$$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='employees' AND column_name='user_id') THEN
   RAISE EXCEPTION 'Employee identity link is missing';
@@ -23,9 +23,9 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_employee_performance_review_guard' AND NOT tgisinternal) THEN
   RAISE EXCEPTION 'Performance review trigger must enforce acknowledgement metadata';
  END IF;
-END $;
+END $$;
 
-DO $
+DO $$
 DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); employee_id uuid:=gen_random_uuid();
  reviewer_id uuid:=gen_random_uuid(); employee_user uuid:=gen_random_uuid(); reviewer_user uuid:=gen_random_uuid();
@@ -56,5 +56,5 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM employee_performance_reviews WHERE tenant_id=t AND company_id=c AND id=review_id AND acknowledged_by=employee_user) THEN
   RAISE EXCEPTION 'The linked active employee could not acknowledge their own review';
  END IF;
-END $;
+END $$;
 ROLLBACK;
