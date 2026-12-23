@@ -53,6 +53,8 @@ public sealed class ApiHealthIntegrationTests : IClassFixture<WebApplicationFact
     [InlineData("fiscal-periods")]
     [InlineData("journal-entries")]
     [InlineData("bank-accounts")]
+    [InlineData("payroll-statutory-rules")]
+    [InlineData("payroll-tax-brackets")]
     public async Task CompanyFinancialRoutes_RejectAnonymousRequests(string route)
     {
         var companyId = Guid.NewGuid();
@@ -62,8 +64,24 @@ public sealed class ApiHealthIntegrationTests : IClassFixture<WebApplicationFact
             "fiscal-periods" => $"/api/companies/{companyId}/fiscal-periods",
             "journal-entries" => $"/api/companies/{companyId}/journal-entries/{Guid.NewGuid()}",
             "bank-accounts" => $"/api/companies/{companyId}/bank/accounts",
+            "payroll-statutory-rules" => $"/api/companies/{companyId}/payroll/statutory-rules",
+            "payroll-tax-brackets" => $"/api/companies/{companyId}/payroll/tax-brackets",
             _ => throw new ArgumentOutOfRangeException(nameof(route))
         });
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("statutory-rules")]
+    [InlineData("tax-brackets")]
+    public async Task PayrollStatutoryMutationRoutes_RejectAnonymousRequests(string route)
+    {
+        var companyId = Guid.NewGuid();
+        using var response = await _client.PostAsJsonAsync(
+            $"/api/companies/{companyId}/payroll/{route}",
+            new { jurisdiction = "IR", code = "TEST", name = "Test rule", type = "INCOME_TAX",
+                method = "PERCENTAGE", ratePercent = 1m, fixedAmount = 0m, baseFloor = 0m,
+                baseCeiling = (decimal?)null, effectiveFrom = "2026-01-01", effectiveTo = (string?)null });
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
