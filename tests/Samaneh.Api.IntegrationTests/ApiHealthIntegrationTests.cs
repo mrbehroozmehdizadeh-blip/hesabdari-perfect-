@@ -82,7 +82,7 @@ public sealed class ApiHealthIntegrationTests : IClassFixture<WebApplicationFact
             new { jurisdiction = "IR", code = "TEST", name = "Test rule", type = "INCOME_TAX",
                 method = "PERCENTAGE", ratePercent = 1m, fixedAmount = 0m, baseFloor = 0m,
                 baseCeiling = (decimal?)null, effectiveFrom = "2026-01-01", effectiveTo = (string?)null });
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"Expected Unauthorized but received {(int)response.StatusCode} {response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
     }
 
     [Fact]
