@@ -83,8 +83,7 @@ public static class PayrollStatutoryRuleEndpoints
     ||(method=="BRACKET"&&type!="INCOME_TAX")||(type=="OVERTIME_MULTIPLIER"&&method!="PERCENTAGE")
     ||x.RatePercent<0||x.RatePercent>100||x.FixedAmount<0
     ||x.BaseFloor<0||(x.BaseCeiling.HasValue&&x.BaseCeiling.Value<x.BaseFloor)
-    ||x.EffectiveFrom==default||(x.EffectiveTo.HasValue&&x.EffectiveTo.Value<x.EffectiveFrom)
-    ||(method=="PERCENTAGE"&&x.RatePercent<=0)||(method=="FIXED"&&x.FixedAmount<=0))
+    ||x.EffectiveFrom==default||(x.EffectiveTo.HasValue&&x.EffectiveTo.Value<x.EffectiveFrom))
    return Results.BadRequest(new{error="نوع قاعده، روش محاسبه، نرخ/مبلغ و بازه اعتبار باید معتبر باشند."});
   await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
   if(!await Permission(c,tx,t,companyId,a,"PAYROLL_MANAGE",ct))return Results.Forbid();
