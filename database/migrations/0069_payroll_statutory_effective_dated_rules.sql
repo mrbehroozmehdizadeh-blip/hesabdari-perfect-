@@ -73,7 +73,7 @@ CREATE TRIGGER trg_payroll_tax_bracket_integrity
 -- those guards so a version can be retired without ever rewriting its terms.
 -- The integrity guards above still prevent changing a rule already used by a run.
 CREATE OR REPLACE FUNCTION guard_payroll_statutory_rule_append_only()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='DELETE' THEN
   RAISE EXCEPTION 'Payroll statutory rules are retained for audit; deactivate instead of deleting';
@@ -89,10 +89,10 @@ BEGIN
   RAISE EXCEPTION 'Payroll statutory rule terms are immutable; deactivate and create a new version';
  END IF;
  RETURN NEW;
-END $;
+END $$;
 
 CREATE OR REPLACE FUNCTION guard_payroll_tax_bracket_append_only()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='DELETE' THEN
   RAISE EXCEPTION 'Payroll tax brackets are retained for audit; deactivate instead of deleting';
@@ -106,7 +106,7 @@ BEGIN
   RAISE EXCEPTION 'Payroll tax bracket terms are immutable; deactivate and create a new version';
  END IF;
  RETURN NEW;
-END $;
+END $$;
 
 ALTER TABLE payroll_statutory_rules FORCE ROW LEVEL SECURITY;
 ALTER TABLE payroll_tax_brackets FORCE ROW LEVEL SECURITY;
