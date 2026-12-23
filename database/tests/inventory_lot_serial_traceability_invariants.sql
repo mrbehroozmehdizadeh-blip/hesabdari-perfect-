@@ -34,8 +34,21 @@ BEGIN
 
  INSERT INTO inventory_movement_tracking(tenant_id,company_id,movement_id,item_id,lot_id,quantity)
  VALUES(t,c,lot_movement,lot_item,lot_id,20);
+ blocked:=false;
+ BEGIN
+  INSERT INTO inventory_movement_tracking(tenant_id,company_id,movement_id,item_id,lot_id,quantity)
+  VALUES(t,c,lot_movement,lot_item,lot_id,1);
+ EXCEPTION WHEN raise_exception THEN blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Lot traceability quantity exceeded the stock movement quantity'; END IF;
  INSERT INTO inventory_movement_tracking(tenant_id,company_id,movement_id,item_id,serial_id,quantity)
  VALUES(t,c,serial_movement,serial_item,serial_id,1);
+ blocked:=false;
+ BEGIN
+  UPDATE inventory_items SET tracking_mode='NONE' WHERE tenant_id=t AND company_id=c AND id=lot_item;
+ EXCEPTION WHEN raise_exception THEN blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Tracking policy changed after stock movement history existed'; END IF;
 
  blocked:=false;
  BEGIN
