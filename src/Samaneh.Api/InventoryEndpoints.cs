@@ -84,7 +84,8 @@ public static class InventoryEndpoints
      LEFT JOIN inventory_serials s ON s.tenant_id=x.tenant_id AND s.company_id=x.company_id AND s.id=x.serial_id
     WHERE x.tenant_id=@t AND x.company_id=@c AND x.movement_id=@movement ORDER BY l.lot_code,s.serial_number
    """,c,tx)){q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("movement",movementId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),itemId=r.GetGuid(1),quantity=r.GetString(2),lotCode=r.IsDBNull(3)?null:r.GetString(3),serialNumber=r.IsDBNull(4)?null:r.GetString(4)});}
-  await tx.CommitAsync(ct);return Results.Ok(rows);
+  bool complete;await using(var q=new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM inventory_movement_tracking_completions WHERE tenant_id=@t AND company_id=@c AND movement_id=@movement)",c,tx)){q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("movement",movementId);complete=(bool)(await q.ExecuteScalarAsync(ct)??false);}
+  await tx.CommitAsync(ct);return Results.Ok(new{rows,isComplete=complete});
  }
  private static async Task<IResult> CompleteMovementTracking(Guid companyId,Guid movementId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
