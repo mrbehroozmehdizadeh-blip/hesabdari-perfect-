@@ -14,10 +14,12 @@ import BusinessPartnerTreasuryWorkspace from "./BusinessPartnerTreasuryWorkspace
 import InvoiceWorkspace from "./InvoiceWorkspace";
 import SourceDocumentJournalWorkspace from "./SourceDocumentJournalWorkspace";
 import InventoryWorkspace from "./InventoryWorkspace";
+import InventoryTraceabilityWorkspace from "./InventoryTraceabilityWorkspace";
 import FixedAssetsWorkspace from "./FixedAssetsWorkspace";
 import BudgetWorkspace from "./BudgetWorkspace";
 import CostAccountingWorkspace from "./CostAccountingWorkspace";
 import ProductionWorkspace from "./ProductionWorkspace";
+import ProductionQualityMaintenanceWorkspace from "./ProductionQualityMaintenanceWorkspace";
 import PayrollWorkspace from "./PayrollWorkspace";
 import HrDevelopmentWorkspace from "./HrDevelopmentWorkspace";
 import MembershipWorkspace from "./MembershipWorkspace";
@@ -117,11 +119,11 @@ export default function App() {
       {hasWorkspaceAccess && active === "partnersTreasury" && <BusinessPartnerTreasuryWorkspace />}
       {hasWorkspaceAccess && active === "invoices" && <InvoiceWorkspace />}
       {hasWorkspaceAccess && active === "sourceJournals" && <SourceDocumentJournalWorkspace />}
-      {hasWorkspaceAccess && active === "inventory" && <InventoryWorkspace />}
+      {hasWorkspaceAccess && active === "inventory" && <><InventoryWorkspace /><InventoryTraceabilityWorkspace /></>}
       {hasWorkspaceAccess && active === "fixedAssets" && <FixedAssetsWorkspace />}
       {hasWorkspaceAccess && active === "budgets" && <BudgetWorkspace />}
       {hasWorkspaceAccess && active === "costAccounting" && <CostAccountingWorkspace />}
-      {hasWorkspaceAccess && active === "production" && <ProductionWorkspace />}
+      {hasWorkspaceAccess && active === "production" && <><ProductionWorkspace /><ProductionQualityMaintenanceWorkspace /></>}
       {hasWorkspaceAccess && active === "payroll" && <PayrollWorkspace />}
       {hasWorkspaceAccess && active === "hrDevelopment" && <HrDevelopmentWorkspace />}
       {hasWorkspaceAccess && active === "memberships" && <MembershipWorkspace />}
