@@ -80,7 +80,8 @@ public static class PayrollStatutoryRuleEndpoints
   if(jurisdiction is null||string.IsNullOrWhiteSpace(code)||code.Length>50||string.IsNullOrWhiteSpace(name)||name.Length>120
     ||type is not("EMPLOYEE_DEDUCTION" or "EMPLOYER_CONTRIBUTION" or "INCOME_TAX" or "OVERTIME_MULTIPLIER")
     ||method is not("PERCENTAGE" or "FIXED" or "BRACKET")
-    ||(method=="BRACKET"&&type!="INCOME_TAX")||x.RatePercent<0||x.RatePercent>100||x.FixedAmount<0
+    ||(method=="BRACKET"&&type!="INCOME_TAX")||(type=="OVERTIME_MULTIPLIER"&&method!="PERCENTAGE")
+    ||x.RatePercent<0||x.RatePercent>100||x.FixedAmount<0
     ||x.BaseFloor<0||(x.BaseCeiling.HasValue&&x.BaseCeiling.Value<x.BaseFloor)
     ||x.EffectiveFrom==default||(x.EffectiveTo.HasValue&&x.EffectiveTo.Value<x.EffectiveFrom)
     ||(method=="PERCENTAGE"&&x.RatePercent<=0)||(method=="FIXED"&&x.FixedAmount<=0))
