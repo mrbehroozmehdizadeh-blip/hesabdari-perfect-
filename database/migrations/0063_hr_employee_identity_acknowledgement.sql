@@ -48,9 +48,10 @@ END $$;
 INSERT INTO authorization_permissions(permission_code,description)
  VALUES('HR_PERFORMANCE_ACKNOWLEDGE','ثبت مشاهده و دریافت ارزیابی توسط خود کارمند')
  ON CONFLICT(permission_code) DO NOTHING;
-INSERT INTO role_permissions(role_code,permission_code)
- SELECT role_code,'HR_PERFORMANCE_ACKNOWLEDGE' FROM role_permissions
- WHERE role_code IN('FINANCE_ADMIN','FINANCE_ACCOUNTANT','FINANCE_VIEWER')
+INSERT INTO role_permissions(role_code,permission_code) VALUES
+ ('FINANCE_ADMIN','HR_PERFORMANCE_ACKNOWLEDGE'),
+ ('FINANCE_ACCOUNTANT','HR_PERFORMANCE_ACKNOWLEDGE'),
+ ('FINANCE_VIEWER','HR_PERFORMANCE_ACKNOWLEDGE')
  ON CONFLICT DO NOTHING;
 
 COMMIT;
