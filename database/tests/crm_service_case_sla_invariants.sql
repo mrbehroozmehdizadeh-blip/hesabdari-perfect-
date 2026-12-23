@@ -23,13 +23,13 @@ BEGIN
  INSERT INTO crm_service_cases(id,tenant_id,company_id,case_number,partner_id,subject,priority,status,sla_policy_id,
   opened_at,first_response_due_at,resolution_due_at,created_by)
  VALUES(v_case_id,t,c,'CS-CASE-1',partner,'Service test case','HIGH','NEW',policy_id,opened,response_due,resolution_due,actor);
- INSERT INTO crm_service_case_history(tenant_id,company_id,v_case_id,from_status,to_status,note,changed_by)
+ INSERT INTO crm_service_case_history(tenant_id,company_id,case_id,from_status,to_status,note,changed_by)
  VALUES(t,c,v_case_id,NULL,'NEW','Created',actor);
  UPDATE crm_service_cases SET status='IN_PROGRESS',first_response_at=now(),updated_at=now()
  WHERE tenant_id=t AND company_id=c AND id=v_case_id;
- INSERT INTO crm_service_case_history(tenant_id,company_id,v_case_id,from_status,to_status,note,changed_by)
+ INSERT INTO crm_service_case_history(tenant_id,company_id,case_id,from_status,to_status,note,changed_by)
  VALUES(t,c,v_case_id,'NEW','IN_PROGRESS','Started work',actor);
- IF (SELECT count(*) FROM crm_service_case_history WHERE tenant_id=t AND company_id=c AND v_case_id=v_case_id)<>2 THEN
+ IF (SELECT count(*) FROM crm_service_case_history WHERE tenant_id=t AND company_id=c AND case_id=v_case_id)<>2 THEN
   RAISE EXCEPTION 'Service case status history was not persisted';
  END IF;
  PERFORM set_config('app.tenant_id',other_tenant::text,true);
