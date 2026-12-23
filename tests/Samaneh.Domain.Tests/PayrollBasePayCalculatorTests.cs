@@ -42,3 +42,28 @@ public sealed class PayrollBasePayCalculatorTests
             PayrollBasePayCalculator.Calculate("HOURLY", 100m, 0m, 220m, 20m, 0m, 170m));
     }
 }
+
+
+public sealed class PayrollTaxBracketCalculatorTests
+{
+    [Theory]
+    [InlineData(0, 0, 100, true)]
+    [InlineData(99.99, 0, 100, true)]
+    [InlineData(100, 0, 100, false)]
+    [InlineData(100, 100, 200, true)]
+    [InlineData(199.99, 100, 200, true)]
+    [InlineData(200, 100, 200, false)]
+    public void UsesHalfOpenTaxBracketRanges(decimal amount, decimal lower, decimal upper, bool expected)
+    {
+        Assert.Equal(expected, PayrollTaxBracketCalculator.Contains(amount, lower, upper));
+    }
+
+    [Theory]
+    [InlineData(100, 100, true)]
+    [InlineData(1000000, 100, true)]
+    [InlineData(99.99, 100, false)]
+    public void SupportsUnboundedFinalBracket(decimal amount, decimal lower, bool expected)
+    {
+        Assert.Equal(expected, PayrollTaxBracketCalculator.Contains(amount, lower, null));
+    }
+}
