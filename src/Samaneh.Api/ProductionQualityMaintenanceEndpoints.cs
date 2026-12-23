@@ -150,8 +150,8 @@ public static class ProductionQualityMaintenanceEndpoints
   await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
   if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"EQUIPMENT_MAINTENANCE_MANAGE",ct))return Results.Forbid();
   string sql=action switch{
-   "START"=>"UPDATE equipment_maintenance_orders SET order_status='IN_PROGRESS',actual_start=now() WHERE tenant_id=@t AND company_id=@c AND id=@id AND order_status='PLANNED' RETURNING order_number",
-   "CANCEL"=>"UPDATE equipment_maintenance_orders SET order_status='CANCELLED' WHERE tenant_id=@t AND company_id=@c AND id=@id AND order_status='PLANNED' RETURNING order_number",
+   "START"=>"UPDATE equipment_maintenance_orders SET order_status='IN_PROGRESS',actual_start=now(),started_by=@actor WHERE tenant_id=@t AND company_id=@c AND id=@id AND order_status='PLANNED' RETURNING order_number",
+   "CANCEL"=>"UPDATE equipment_maintenance_orders SET order_status='CANCELLED',cancelled_by=@actor WHERE tenant_id=@t AND company_id=@c AND id=@id AND order_status='PLANNED' RETURNING order_number",
    _=>"UPDATE equipment_maintenance_orders SET order_status='COMPLETED',actual_end=now(),completed_by=@actor,completed_at=now(),downtime_hours=@downtime,labor_cost=@labor,material_cost=@material,external_cost=@external WHERE tenant_id=@t AND company_id=@c AND id=@id AND order_status='IN_PROGRESS' RETURNING order_number"};
   string? number;
   await using(var q=new NpgsqlCommand(sql,c,tx)){
