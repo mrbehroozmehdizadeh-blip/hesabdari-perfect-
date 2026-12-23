@@ -54,7 +54,8 @@ BEGIN
   (NEW.tenant_id,NEW.id,'LOST','ناموفق',6,0,false,true)
  ON CONFLICT(tenant_id,company_id,stage_code) DO NOTHING;
  RETURN NEW;
-END $;
+END;
+$;
 CREATE TRIGGER trg_seed_crm_pipeline_stages
  AFTER INSERT ON companies FOR EACH ROW EXECUTE FUNCTION seed_crm_pipeline_stages();
 
