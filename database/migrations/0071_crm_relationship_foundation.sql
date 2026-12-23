@@ -42,7 +42,7 @@ CROSS JOIN (VALUES
 ON CONFLICT(tenant_id,company_id,stage_code) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION seed_crm_pipeline_stages()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $function$
 BEGIN
  INSERT INTO crm_pipeline_stages(tenant_id,company_id,stage_code,stage_name,sort_order,probability,is_won,is_lost)
  VALUES
@@ -55,7 +55,7 @@ BEGIN
  ON CONFLICT(tenant_id,company_id,stage_code) DO NOTHING;
  RETURN NEW;
 END;
-$;
+$function$;
 CREATE TRIGGER trg_seed_crm_pipeline_stages
  AFTER INSERT ON companies FOR EACH ROW EXECUTE FUNCTION seed_crm_pipeline_stages();
 
