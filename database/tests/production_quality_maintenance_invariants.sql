@@ -44,5 +44,12 @@ BEGIN
  IF position('Maintenance order requires a cost center and cost element' in pg_get_functiondef('guard_equipment_maintenance_order()'::regprocedure))=0 THEN
   RAISE EXCEPTION 'Maintenance order creation must require cost dimensions';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='equipment_maintenance_orders' AND column_name='started_by') OR
+    NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='equipment_maintenance_orders' AND column_name='cancelled_by') THEN
+  RAISE EXCEPTION 'Maintenance lifecycle actors must be persisted';
+ END IF;
+ IF position('event_actor' in pg_get_functiondef('append_equipment_maintenance_event()'::regprocedure))=0 THEN
+  RAISE EXCEPTION 'Maintenance event must record the actual transition actor';
+ END IF;
 END $$;
 ROLLBACK;
