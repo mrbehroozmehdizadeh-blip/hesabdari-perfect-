@@ -1,6 +1,6 @@
 -- Rollback-only production quality and equipment maintenance schema invariants.
 BEGIN;
-DO $$
+DO $$$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE tablename='production_quality_inspections' AND policyname='tenant_production_quality_inspections') THEN
   RAISE EXCEPTION 'Production quality inspections must be tenant isolated';
@@ -29,9 +29,9 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='ck_equipment_maintenance_lifecycle') THEN
   RAISE EXCEPTION 'Maintenance lifecycle metadata constraint is missing';
  END IF;
-END $;
+END $$;
 
-DO $
+DO $$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='equipment_maintenance_orders' AND column_name='cost_center_id') OR
     NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='equipment_maintenance_orders' AND column_name='cost_element_id') THEN
@@ -44,5 +44,5 @@ BEGIN
  IF position('Maintenance order requires a cost center and cost element' in pg_get_functiondef('guard_equipment_maintenance_order()'::regprocedure))=0 THEN
   RAISE EXCEPTION 'Maintenance order creation must require cost dimensions';
  END IF;
-END $;
+END $$;
 ROLLBACK;
