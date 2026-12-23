@@ -18,6 +18,7 @@ public static class InventoryEndpoints
   group.MapPost("/items/{itemId:guid}/serials",CreateSerial);
   group.MapGet("/movements/{movementId:guid}/tracking",MovementTracking);
   group.MapPost("/movements/{movementId:guid}/tracking",AttachMovementTracking);
+  group.MapPost("/movements/{movementId:guid}/tracking/complete",CompleteMovementTracking);
  }
 
  private static bool Identity(ClaimsPrincipal p,out Guid tenant,out Guid actor)
@@ -84,6 +85,20 @@ public static class InventoryEndpoints
     WHERE x.tenant_id=@t AND x.company_id=@c AND x.movement_id=@movement ORDER BY l.lot_code,s.serial_number
    """,c,tx)){q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("movement",movementId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),itemId=r.GetGuid(1),quantity=r.GetString(2),lotCode=r.IsDBNull(3)?null:r.GetString(3),serialNumber=r.IsDBNull(4)?null:r.GetString(4)});}
   await tx.CommitAsync(ct);return Results.Ok(rows);
+ }
+ private static async Task<IResult> CompleteMovementTracking(Guid companyId,Guid movementId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_DOCUMENTS_POST",ct))return Results.Forbid();
+  Guid itemId;decimal movementQuantity;string mode;
+  await using(var q=new NpgsqlCommand("SELECT m.item_id,abs(m.quantity_delta),i.tracking_mode FROM inventory_stock_movements m JOIN inventory_items i ON i.tenant_id=m.tenant_id AND i.company_id=m.company_id AND i.id=m.item_id WHERE m.tenant_id=@t AND m.company_id=@c AND m.id=@movement FOR UPDATE OF m",c,tx))
+  {q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("movement",movementId);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();itemId=r.GetGuid(0);movementQuantity=r.GetDecimal(1);mode=r.GetString(2);}
+  if(mode=="NONE")return Results.Conflict(new{error="این کالا سیاست ردیابی بچ یا سریال ندارد."});
+  decimal tracked;await using(var q=new NpgsqlCommand("SELECT coalesce(sum(quantity),0) FROM inventory_movement_tracking WHERE tenant_id=@t AND company_id=@c AND movement_id=@movement AND item_id=@item",c,tx)){q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("movement",movementId);q.Parameters.AddWithValue("item",itemId);tracked=(decimal)(await q.ExecuteScalarAsync(ct)??0m);}
+  if(tracked!=movementQuantity)return Results.Conflict(new{error="مجموع مقدار بچ‌ها یا سریال‌های متصل باید دقیقاً با مقدار گردش انبار برابر باشد.",movementQuantity,trackedQuantity=tracked});
+  var id=Guid.NewGuid();try{await using var q=new NpgsqlCommand("INSERT INTO inventory_movement_tracking_completions(id,tenant_id,company_id,movement_id,item_id,completed_by) VALUES(@id,@t,@c,@movement,@item,@actor)",c,tx);q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("movement",movementId);q.Parameters.AddWithValue("item",itemId);q.Parameters.AddWithValue("actor",actor);await q.ExecuteNonQueryAsync(ct);}catch(PostgresException e)when(e.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="ردیابی این گردش قبلاً نهایی شده است."});}
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_MOVEMENT_TRACEABILITY_COMPLETED","INVENTORY_STOCK_MOVEMENT",movementId,new{itemId,mode,movementQuantity,tracked},ct);await tx.CommitAsync(ct);return Results.Ok(new{id,movementId,itemId,status="COMPLETE",quantity=tracked});
  }
  private static async Task<IResult> AttachMovementTracking(Guid companyId,Guid movementId,InventoryMovementTrackingInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
