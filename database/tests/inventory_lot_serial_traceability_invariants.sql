@@ -43,6 +43,11 @@ BEGIN
  IF NOT blocked THEN RAISE EXCEPTION 'Lot traceability quantity exceeded the stock movement quantity'; END IF;
  INSERT INTO inventory_movement_tracking(tenant_id,company_id,movement_id,item_id,serial_id,quantity)
  VALUES(t,c,serial_movement,serial_item,serial_id,1);
+ INSERT INTO inventory_movement_tracking_completions(tenant_id,company_id,movement_id,item_id,completed_by)
+ VALUES(t,c,lot_movement,lot_item,actor);
+ IF NOT EXISTS(SELECT 1 FROM inventory_movement_tracking_completions WHERE tenant_id=t AND company_id=c AND movement_id=lot_movement) THEN
+  RAISE EXCEPTION 'Exact lot coverage could not be finalized';
+ END IF;
  blocked:=false;
  BEGIN
   UPDATE inventory_items SET tracking_mode='NONE' WHERE tenant_id=t AND company_id=c AND id=lot_item;
