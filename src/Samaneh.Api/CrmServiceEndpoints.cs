@@ -133,6 +133,24 @@ public static class CrmServiceEndpoints
             await Audit(c,tx,tenant,companyId,actor,"CRM_SERVICE_CASE_STATUS_CHANGED","CRM_SERVICE_CASE",caseId,new{from=current,to=next,note},ct);
             await tx.CommitAsync(ct);return Results.Ok(new{id=caseId,status=next,previousStatus=current});
         });
+        group.MapGet("/{caseId:guid}/history", async Task<IResult> (Guid companyId, Guid caseId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
+        {
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"CRM_SERVICE_READ",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("""
+                SELECT id,from_status,to_status,note,changed_by,changed_at
+                  FROM crm_service_case_history
+                 WHERE tenant_id=@t AND company_id=@c AND case_id=@id
+                 ORDER BY changed_at,id
+                """,c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",caseId);
+            var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
+                while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),fromStatus=r.IsDBNull(1)?null:r.GetString(1),
+                    toStatus=r.GetString(2),note=r.GetString(3),changedBy=r.GetGuid(4),changedAt=r.GetFieldValue<DateTimeOffset>(5)});
+            await tx.CommitAsync(ct);return Results.Ok(rows);
+        });
+
     }
 
     private static readonly string[] States=["NEW","OPEN","IN_PROGRESS","WAITING_CUSTOMER","RESOLVED","CLOSED"];
