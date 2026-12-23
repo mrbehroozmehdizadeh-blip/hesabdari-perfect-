@@ -46,24 +46,31 @@ public sealed class PayrollBasePayCalculatorTests
 
 public sealed class PayrollTaxBracketCalculatorTests
 {
-    [Theory]
-    [InlineData(0, 0, 100, true)]
-    [InlineData(99.99, 0, 100, true)]
-    [InlineData(100, 0, 100, false)]
-    [InlineData(100, 100, 200, true)]
-    [InlineData(199.99, 100, 200, true)]
-    [InlineData(200, 100, 200, false)]
-    public void UsesHalfOpenTaxBracketRanges(decimal amount, decimal lower, decimal upper, bool expected)
+    [Fact]
+    public void UsesHalfOpenTaxBracketRanges()
     {
-        Assert.Equal(expected, PayrollTaxBracketCalculator.Contains(amount, lower, upper));
+        Assert.True(PayrollTaxBracketCalculator.Contains(0m, 0m, 100m));
+        Assert.True(PayrollTaxBracketCalculator.Contains(99.99m, 0m, 100m));
+        Assert.False(PayrollTaxBracketCalculator.Contains(100m, 0m, 100m));
+        Assert.True(PayrollTaxBracketCalculator.Contains(100m, 100m, 200m));
+        Assert.True(PayrollTaxBracketCalculator.Contains(199.99m, 100m, 200m));
+        Assert.False(PayrollTaxBracketCalculator.Contains(200m, 100m, 200m));
     }
 
-    [Theory]
-    [InlineData(100, 100, true)]
-    [InlineData(1000000, 100, true)]
-    [InlineData(99.99, 100, false)]
-    public void SupportsUnboundedFinalBracket(decimal amount, decimal lower, bool expected)
+    [Fact]
+    public void SupportsUnboundedFinalBracket()
     {
-        Assert.Equal(expected, PayrollTaxBracketCalculator.Contains(amount, lower, null));
+        Assert.False(PayrollTaxBracketCalculator.Contains(99.99m, 100m, null));
+        Assert.True(PayrollTaxBracketCalculator.Contains(100m, 100m, null));
+        Assert.True(PayrollTaxBracketCalculator.Contains(1000000m, 100m, null));
+    }
+
+    [Fact]
+    public void RejectsEmptyOrReversedBracket()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            PayrollTaxBracketCalculator.Contains(100m, 100m, 100m));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            PayrollTaxBracketCalculator.Contains(100m, 200m, 100m));
     }
 }
