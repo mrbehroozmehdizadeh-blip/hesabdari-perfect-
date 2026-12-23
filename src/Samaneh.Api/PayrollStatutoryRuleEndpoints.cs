@@ -63,7 +63,7 @@ public static class PayrollStatutoryRuleEndpoints
    q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);
    q.Parameters.AddWithValue("j",(object?)jurisdiction??DBNull.Value);q.Parameters.AddWithValue("active",activeOnly??false);
    await using var r=await q.ExecuteReaderAsync(ct);
-   while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),jurisdictionCode=r.GetString(1),code=r.GetString(2),name=r.GetString(3),
+   while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),jurisdiction=r.GetString(1),code=r.GetString(2),name=r.GetString(3),
     type=r.GetString(4),method=r.GetString(5),ratePercent=r.GetString(6),fixedAmount=r.GetString(7),baseFloor=r.GetString(8),
     baseCeiling=r.IsDBNull(9)?null:r.GetString(9),effectiveFrom=r.GetFieldValue<DateOnly>(10),
     effectiveTo=r.IsDBNull(11)?null:(DateOnly?)r.GetFieldValue<DateOnly>(11),isActive=r.GetBoolean(12),
@@ -75,7 +75,7 @@ public static class PayrollStatutoryRuleEndpoints
  private static async Task<IResult> CreateRule(Guid companyId,CreateStatutoryRuleInput x,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
-  var jurisdiction=Jurisdiction(x.JurisdictionCode);var code=x.Code?.Trim().ToUpperInvariant();var name=x.Name?.Trim();
+  var jurisdiction=Jurisdiction(x.Jurisdiction);var code=x.Code?.Trim().ToUpperInvariant();var name=x.Name?.Trim();
   var type=x.Type?.Trim().ToUpperInvariant();var method=x.Method?.Trim().ToUpperInvariant();
   if(jurisdiction is null||string.IsNullOrWhiteSpace(code)||code.Length>50||string.IsNullOrWhiteSpace(name)||name.Length>120
     ||type is not("EMPLOYEE_DEDUCTION" or "EMPLOYER_CONTRIBUTION" or "INCOME_TAX" or "OVERTIME_MULTIPLIER")
@@ -154,7 +154,7 @@ public static class PayrollStatutoryRuleEndpoints
    q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);
    q.Parameters.AddWithValue("j",(object?)jurisdiction??DBNull.Value);q.Parameters.AddWithValue("active",activeOnly??false);
    await using var r=await q.ExecuteReaderAsync(ct);
-   while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),jurisdictionCode=r.GetString(1),lowerBound=r.GetString(2),
+   while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),jurisdiction=r.GetString(1),lowerBound=r.GetString(2),
     upperBound=r.IsDBNull(3)?null:r.GetString(3),ratePercent=r.GetString(4),fixedOffset=r.GetString(5),
     effectiveFrom=r.GetFieldValue<DateOnly>(6),effectiveTo=r.IsDBNull(7)?null:(DateOnly?)r.GetFieldValue<DateOnly>(7),
     isActive=r.GetBoolean(8),createdBy=r.GetGuid(9),createdAt=r.GetDateTime(10)});
@@ -165,7 +165,7 @@ public static class PayrollStatutoryRuleEndpoints
  private static async Task<IResult> CreateBracket(Guid companyId,CreateTaxBracketInput x,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
-  var jurisdiction=Jurisdiction(x.JurisdictionCode);
+  var jurisdiction=Jurisdiction(x.Jurisdiction);
   if(jurisdiction is null||x.LowerBound<0||(x.UpperBound.HasValue&&x.UpperBound.Value<=x.LowerBound)
     ||x.RatePercent<0||x.RatePercent>100||x.FixedOffset<0||x.EffectiveFrom==default
     ||(x.EffectiveTo.HasValue&&x.EffectiveTo.Value<x.EffectiveFrom))
@@ -229,7 +229,7 @@ public static class PayrollStatutoryRuleEndpoints
  }
 }
 
-public sealed record CreateStatutoryRuleInput(string? JurisdictionCode,string? Code,string? Name,string? Type,string? Method,
+public sealed record CreateStatutoryRuleInput(string? Jurisdiction,string? Code,string? Name,string? Type,string? Method,
  decimal RatePercent,decimal FixedAmount,decimal BaseFloor,decimal? BaseCeiling,DateOnly EffectiveFrom,DateOnly? EffectiveTo);
-public sealed record CreateTaxBracketInput(string? JurisdictionCode,decimal LowerBound,decimal? UpperBound,decimal RatePercent,
+public sealed record CreateTaxBracketInput(string? Jurisdiction,decimal LowerBound,decimal? UpperBound,decimal RatePercent,
  decimal FixedOffset,DateOnly EffectiveFrom,DateOnly? EffectiveTo);
