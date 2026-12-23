@@ -26,10 +26,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='ck_fx_snapshot_values') THEN
   RAISE EXCEPTION 'FX exposure values must reconcile before snapshot';
  END IF;
- IF NOT EXISTS(SELECT 1 FROM company_currencies cc JOIN companies c ON c.tenant_id=cc.tenant_id AND c.id=cc.company_id
-  WHERE cc.currency_code=c.functional_currency AND cc.is_functional) THEN
-  RAISE EXCEPTION 'Every company functional currency must be registered';
- END IF;
+ -- Functional currency seeding is asserted below in the tenant-scoped test fixture.
 END $$;
 
 DO $$
