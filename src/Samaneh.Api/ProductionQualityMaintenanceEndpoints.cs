@@ -6,6 +6,7 @@ public static class ProductionQualityMaintenanceEndpoints
  public static void Map(WebApplication app)
  {
   var g=app.MapGroup("/api/companies/{companyId:guid}/production").RequireAuthorization();
+  g.MapGet("/finished-goods-receipts",ListReceipts);
   g.MapGet("/quality-inspections",ListQuality);
   g.MapPost("/quality-inspections",CreateQuality);
   g.MapGet("/maintenance-orders",ListMaintenance);
@@ -29,6 +30,23 @@ public static class ProductionQualityMaintenanceEndpoints
  {
   await using var q=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@a,@type,@entity,@id,@payload::jsonb)",c,tx);
   q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",company);q.Parameters.AddWithValue("a",actor);q.Parameters.AddWithValue("type",type);q.Parameters.AddWithValue("entity",entity);q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("payload",System.Text.Json.JsonSerializer.Serialize(payload));await q.ExecuteNonQueryAsync(ct);
+ }
+ static async Task<IResult> ListReceipts(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PRODUCTION_QUALITY_READ",ct))return Results.Forbid();
+  var rows=new List<object>();await using(var q=new NpgsqlCommand("""
+   SELECT r.id,r.production_order_id,o.order_number,r.finished_item_id,i.item_code,i.item_name,
+          r.warehouse_id,w.warehouse_name,r.good_quantity::text,r.scrap_quantity::text,
+          r.provisional_unit_cost::text,r.received_at
+     FROM production_finished_goods_receipts r
+     JOIN production_orders o ON o.tenant_id=r.tenant_id AND o.company_id=r.company_id AND o.id=r.production_order_id
+     JOIN inventory_items i ON i.tenant_id=r.tenant_id AND i.company_id=r.company_id AND i.id=r.finished_item_id
+     JOIN inventory_warehouses w ON w.tenant_id=r.tenant_id AND w.company_id=r.company_id AND w.id=r.warehouse_id
+    WHERE r.tenant_id=@t AND r.company_id=@c ORDER BY r.received_at DESC LIMIT 500
+   """,c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",companyId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),productionOrderId=r.GetGuid(1),orderNumber=r.GetString(2),itemId=r.GetGuid(3),itemCode=r.GetString(4),itemName=r.GetString(5),warehouseId=r.GetGuid(6),warehouseName=r.GetString(7),goodQuantity=r.GetString(8),scrapQuantity=r.GetString(9),provisionalUnitCost=r.GetString(10),receivedAt=r.GetDateTime(11)});}
+  await tx.CommitAsync(ct);return Results.Ok(rows);
  }
  static async Task<IResult> ListQuality(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
