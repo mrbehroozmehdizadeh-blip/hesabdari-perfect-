@@ -556,6 +556,7 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
             ALTER TABLE invoice_settlements DISABLE TRIGGER USER;
             ALTER TABLE invoice_documents DISABLE TRIGGER USER;
             ALTER TABLE invoice_lines DISABLE TRIGGER USER;
+            ALTER TABLE company_currencies DISABLE TRIGGER USER;
             """, connection, transaction))
             await disable.ExecuteNonQueryAsync();
 
@@ -590,6 +591,7 @@ public sealed class AccountsPostgresIntegrationTests : IAsyncLifetime
             ALTER TABLE invoice_settlements ENABLE TRIGGER USER;
             ALTER TABLE invoice_documents ENABLE TRIGGER USER;
             ALTER TABLE invoice_lines ENABLE TRIGGER USER;
+            ALTER TABLE company_currencies ENABLE TRIGGER USER;
             """, connection, transaction))
             await enable.ExecuteNonQueryAsync();
 
