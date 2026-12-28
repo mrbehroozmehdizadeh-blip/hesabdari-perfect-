@@ -572,6 +572,7 @@ if (authenticationConfigured)
     AnalyticsReportEndpoints.Map(app);
     AnalyticsKpiEndpoints.Map(app);
     AnalyticsDashboardEndpoints.Map(app);
+    AnalyticsTrendEndpoints.Map(app);
     CrmEndpoints.Map(app);
     CrmServiceEndpoints.Map(app);
     ContractEndpoints.Map(app);
