@@ -20,6 +20,7 @@ export default function AnalyticsWorkspace(){
  const [selectedVersion,setSelectedVersion]=useState("");
  const [reportCode,setReportCode]=useState("GL_TRIAL_BALANCE");
  const [reportName,setReportName]=useState("تراز دفتر کل");
+ const [reportSource,setReportSource]=useState<"general_ledger"|"inventory_movements">("general_ledger");
  const [asOfDate,setAsOfDate]=useState("2026-12-31");
  const [run,setRun]=useState<ReportRun|null>(null);
  const [result,setResult]=useState<Record<string,unknown>[]|null>(null);
@@ -77,12 +78,14 @@ export default function AnalyticsWorkspace(){
   if(!id)return;
   await action(async()=>{
    const v=await api<ReportVersion[]>(base+"/reports/"+id+"/versions");
-   setVersions(v);const published=v.find(x=>x.status==="PUBLISHED");setSelectedVersion(published?.id??v[0]?.id??"");
+   setVersions(v);const published=v.find(x=>x.status==="PUBLISHED");const chosen=published??v[0];
+   setSelectedVersion(chosen?.id??"");
+   if(chosen?.querySpec){try{const spec=JSON.parse(chosen.querySpec);if(spec.source==="inventory_movements"){setReportSource("inventory_movements");setKpiMeasure("inventoryValue");}else{setReportSource("general_ledger");setKpiMeasure("net");}}catch{}}
   });
  }
  async function createReport(){
   await action(async()=>{
-   const r=await api<Report>(base+"/reports/",{method:"POST",body:JSON.stringify({code:reportCode,name:reportName,description:"گزارش مدیریتی دفتر کل",category:"FINANCE",sensitivity:"INTERNAL"})});
+   const r=await api<Report>(base+"/reports/",{method:"POST",body:JSON.stringify({code:reportCode,name:reportName,description:reportSource==="general_ledger"?"گزارش مدیریتی دفتر کل":"گزارش گردش و ارزش موجودی",category:reportSource==="general_ledger"?"FINANCE":"INVENTORY",sensitivity:"INTERNAL"})});
    setReports(old=>[...old,r]);setSelectedReport(r.id);setVersions([]);setNotice("تعریف گزارش ثبت شد؛ اکنون نسخه نخست را ایجاد کنید.");
   });
  }
@@ -90,9 +93,13 @@ export default function AnalyticsWorkspace(){
   if(!selectedReport)return;
   await action(async()=>{
    const v=await api<ReportVersion>(base+"/reports/"+selectedReport+"/versions",{method:"POST",body:JSON.stringify({
-    querySpec:{source:"general_ledger",dimensions:["account"],measures:["debit","credit","net"]},
+    querySpec:reportSource==="general_ledger"
+     ?{source:"general_ledger",dimensions:["account"],measures:["debit","credit","net"]}
+     :{source:"inventory_movements",dimensions:["item","warehouse"],measures:["quantity","inventoryValue"]},
     parameterSchema:{asOfDate:{type:"date",required:true}},
-    outputSchema:{columns:["accountCode","accountName","debit","credit","net"]}
+    outputSchema:reportSource==="general_ledger"
+     ?{columns:["accountCode","accountName","debit","credit","net"]}
+     :{columns:["itemCode","itemName","warehouseCode","warehouseName","quantity","inventoryValue"]}
    })});
    setVersions(old=>[v,...old]);setSelectedVersion(v.id);setNotice("نسخه پیش‌نویس ایجاد شد؛ برای استفاده باید منتشر شود.");
   });
@@ -222,8 +229,8 @@ export default function AnalyticsWorkspace(){
   <div className="analytics-grid">
    <article className="analytics-card">
     <h4>۱. کاتالوگ و اجرای گزارش</h4>
-    <div className="analytics-fields"><label>کد گزارش<input value={reportCode} onChange={e=>setReportCode(e.target.value)} dir="ltr"/></label><label>عنوان گزارش<input value={reportName} onChange={e=>setReportName(e.target.value)}/></label></div>
-    <div className="analytics-actions"><button className="secondary-button" disabled={!configured||busy} onClick={createReport}>تعریف گزارش</button><button className="secondary-button" disabled={!selectedReport||busy} onClick={createVersion}>ایجاد نسخه دفتر کل</button></div>
+    <div className="analytics-fields"><label>منبع گزارش<select value={reportSource} onChange={e=>{const value=e.target.value as "general_ledger"|"inventory_movements";setReportSource(value);setReportCode(value==="general_ledger"?"GL_TRIAL_BALANCE":"INVENTORY_MOVEMENT_VALUE");setReportName(value==="general_ledger"?"تراز دفتر کل":"گردش و ارزش موجودی");setKpiMeasure(value==="general_ledger"?"net":"inventoryValue");}}><option value="general_ledger">دفتر کل</option><option value="inventory_movements">گردش موجودی انبار</option></select></label><label>کد گزارش<input value={reportCode} onChange={e=>setReportCode(e.target.value)} dir="ltr"/></label><label>عنوان گزارش<input value={reportName} onChange={e=>setReportName(e.target.value)}/></label></div>
+    <div className="analytics-actions"><button className="secondary-button" disabled={!configured||busy} onClick={createReport}>تعریف گزارش</button><button className="secondary-button" disabled={!selectedReport||busy} onClick={createVersion}>ایجاد نسخه {reportSource==="general_ledger"?"دفتر کل":"موجودی انبار"}</button></div>
     <label>گزارش<select value={selectedReport} onChange={e=>void selectReport(e.target.value)}><option value="">انتخاب گزارش</option>{reports.map(r=><option key={r.id} value={r.id}>{r.code} · {r.name} · {r.status}</option>)}</select></label>
     <label>نسخه<select value={selectedVersion} onChange={e=>setSelectedVersion(e.target.value)}><option value="">انتخاب نسخه</option>{versions.map(v=><option key={v.id} value={v.id}>نسخه {v.version} · {v.status}</option>)}</select></label>
     <div className="analytics-actions"><button className="secondary-button" disabled={!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="DRAFT"} onClick={publishVersion}>انتشار نسخه</button></div>
@@ -235,7 +242,7 @@ export default function AnalyticsWorkspace(){
    <article className="analytics-card">
     <h4>۲. شاخص‌های کلیدی عملکرد (KPI)</h4>
     <div className="analytics-fields"><label>کد شاخص<input value={kpiCode} onChange={e=>setKpiCode(e.target.value)} dir="ltr"/></label><label>عنوان شاخص<input value={kpiName} onChange={e=>setKpiName(e.target.value)}/></label></div>
-    <div className="analytics-fields"><label>سنجه<select value={kpiMeasure} onChange={e=>setKpiMeasure(e.target.value)}><option value="debit">بدهکار</option><option value="credit">بستانکار</option><option value="net">خالص</option></select></label><label>مقدار هدف<input type="number" value={kpiTarget} onChange={e=>setKpiTarget(e.target.value)} dir="ltr"/></label></div>
+    <div className="analytics-fields"><label>سنجه<select value={kpiMeasure} onChange={e=>setKpiMeasure(e.target.value)}>{reportSource==="general_ledger"?<><option value="debit">بدهکار</option><option value="credit">بستانکار</option><option value="net">خالص</option></>:<><option value="quantity">مقدار خالص گردش</option><option value="inventoryValue">ارزش خالص گردش</option></>}</select></label><label>مقدار هدف<input type="number" value={kpiTarget} onChange={e=>setKpiTarget(e.target.value)} dir="ltr"/></label></div>
     <button className="secondary-button" disabled={!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="PUBLISHED"} onClick={createKpi}>تعریف شاخص بر مبنای نسخه منتشرشده</button>
     <label>شاخص<select value={kpiId} onChange={e=>void loadSnapshots(e.target.value)}><option value="">انتخاب شاخص</option>{kpis.map(k=><option key={k.id} value={k.id}>{k.code} · {k.name}</option>)}</select></label>
     <div className="analytics-fields"><label>شروع دوره<input type="date" value={periodStart} onChange={e=>setPeriodStart(e.target.value)}/></label><label>پایان دوره<input type="date" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)}/></label></div>
@@ -259,6 +266,6 @@ export default function AnalyticsWorkspace(){
     {dashboardResult&&<div className="table-wrap"><table className="ledger-table"><thead><tr>{Object.keys(dashboardResult[0]??{}).map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{dashboardResult.slice(0,100).map((row,i)=><tr key={i}>{Object.keys(dashboardResult[0]??{}).map(k=><td key={k}>{String(row[k]??"—")}</td>)}</tr>)}</tbody></table></div>}
    </article>
   </div>
-  <p className="account-security-note">منبع فعال این نسخه فقط دفتر کل است؛ اجرای SQL دلخواه پذیرفته نمی‌شود. نتیجه هر اجرا به شرکت و مستأجر محدود است، حداکثر ۱۰۰۰ ردیف دارد و محدودیت زمانی پایگاه داده اعمال می‌شود.</p>
+  <p className="account-security-note">منابع فعال این نسخه دفتر کل و گردش موجودی انبار هستند؛ فقط منابع، ابعاد و سنجه‌های فهرست مجاز اجرا می‌شوند و SQL دلخواه پذیرفته نمی‌شود. نتیجه هر اجرا به شرکت و مستأجر محدود است، حداکثر ۱۰۰۰ ردیف دارد و محدودیت زمانی پایگاه داده اعمال می‌شود.</p>
  </section>;
 }
