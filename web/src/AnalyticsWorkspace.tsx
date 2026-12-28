@@ -1,0 +1,189 @@
+import { useState } from "react";
+import { useAuth } from "./auth/AuthContext";
+
+type Report = { id:string; code:string; name:string; status:string; currentVersion:number; sensitivity:string; category:string };
+type ReportVersion = { id:string; version:number; status:string; querySpec:string };
+type ReportRun = { id:string; reportId:string; versionId:string; status:string; rowCount?:number; resultUrl?:string|null };
+type Kpi = { id:string; code:string; name:string; measure:string; unit:string; target:number|null; status:string };
+type Dashboard = { id:string; code:string; name:string; status:string; currentVersion:number };
+type Snapshot = { id:string; periodStart:string; periodEnd:string; value:number; target:number|null };
+
+export default function AnalyticsWorkspace(){
+ const {accessToken}=useAuth();
+ const [companyId,setCompanyId]=useState("");
+ const [reports,setReports]=useState<Report[]>([]);
+ const [versions,setVersions]=useState<ReportVersion[]>([]);
+ const [selectedReport,setSelectedReport]=useState("");
+ const [selectedVersion,setSelectedVersion]=useState("");
+ const [reportCode,setReportCode]=useState("GL_TRIAL_BALANCE");
+ const [reportName,setReportName]=useState("تراز دفتر کل");
+ const [asOfDate,setAsOfDate]=useState("2026-12-31");
+ const [run,setRun]=useState<ReportRun|null>(null);
+ const [result,setResult]=useState<Record<string,unknown>[]|null>(null);
+ const [kpis,setKpis]=useState<Kpi[]>([]);
+ const [kpiCode,setKpiCode]=useState("NET_LEDGER_VALUE");
+ const [kpiName,setKpiName]=useState("خالص گردش دفتر کل");
+ const [kpiMeasure,setKpiMeasure]=useState("net");
+ const [kpiTarget,setKpiTarget]=useState("");
+ const [snapshots,setSnapshots]=useState<Snapshot[]>([]);
+ const [kpiId,setKpiId]=useState("");
+ const [periodStart,setPeriodStart]=useState("2026-01-01");
+ const [periodEnd,setPeriodEnd]=useState("2026-12-31");
+ const [dashboards,setDashboards]=useState<Dashboard[]>([]);
+ const [dashboardCode,setDashboardCode]=useState("FINANCE_OVERVIEW");
+ const [dashboardName,setDashboardName]=useState("داشبورد مالی");
+ const [selectedDashboard,setSelectedDashboard]=useState("");
+ const [notice,setNotice]=useState("");
+ const [error,setError]=useState("");
+ const [busy,setBusy]=useState(false);
+ const configured=Boolean(companyId.trim()&&accessToken.trim());
+ const base="/api/companies/"+encodeURIComponent(companyId.trim())+"/analytics";
+
+ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
+  const response=await fetch(path,{...init,headers:{Accept:"application/json","Content-Type":"application/json",Authorization:"Bearer "+accessToken,...init.headers}});
+  if(!response.ok){let message="خطای سرویس (HTTP "+response.status+")";try{const body=await response.json();message=body?.error??body?.title??Object.values(body?.errors??{}).flat().join(" ")??message;}catch{}throw new Error(message);}
+  if(response.status===204)return undefined as T;
+  return await response.json() as T;
+ }
+ async function action(work:()=>Promise<void>){
+  setBusy(true);setError("");setNotice("");
+  try{await work();}catch(e){setError(e instanceof Error?e.message:"عملیات گزارش‌گیری ناموفق بود.");}
+  finally{setBusy(false);}
+ }
+ async function loadAll(){
+  await action(async()=>{
+   const [r,k,d]=await Promise.all([
+    api<Report[]>(base+"/reports/"),
+    api<Kpi[]>(base+"/kpis/"),
+    api<Dashboard[]>(base+"/dashboards/")
+   ]);
+   setReports(r);setKpis(k);setDashboards(d);setNotice("فهرست گزارش‌ها، شاخص‌ها و داشبوردها دریافت شد.");
+  });
+ }
+ async function selectReport(id:string){
+  setSelectedReport(id);setVersions([]);setSelectedVersion("");setResult(null);setRun(null);
+  if(!id)return;
+  await action(async()=>{
+   const v=await api<ReportVersion[]>(base+"/reports/"+id+"/versions");
+   setVersions(v);const published=v.find(x=>x.status==="PUBLISHED");setSelectedVersion(published?.id??v[0]?.id??"");
+  });
+ }
+ async function createReport(){
+  await action(async()=>{
+   const r=await api<Report>(base+"/reports/",{method:"POST",body:JSON.stringify({code:reportCode,name:reportName,description:"گزارش مدیریتی دفتر کل",category:"FINANCE",sensitivity:"INTERNAL"})});
+   setReports(old=>[...old,r]);setSelectedReport(r.id);setVersions([]);setNotice("تعریف گزارش ثبت شد؛ اکنون نسخه نخست را ایجاد کنید.");
+  });
+ }
+ async function createVersion(){
+  if(!selectedReport)return;
+  await action(async()=>{
+   const v=await api<ReportVersion>(base+"/reports/"+selectedReport+"/versions",{method:"POST",body:JSON.stringify({
+    querySpec:{source:"general_ledger",dimensions:["account"],measures:["debit","credit","net"]},
+    parameterSchema:{asOfDate:{type:"date",required:true}},
+    outputSchema:{columns:["accountCode","accountName","debit","credit","net"]}
+   })});
+   setVersions(old=>[v,...old]);setSelectedVersion(v.id);setNotice("نسخه پیش‌نویس ایجاد شد؛ برای استفاده باید منتشر شود.");
+  });
+ }
+ async function publishVersion(){
+  if(!selectedReport||!selectedVersion)return;
+  await action(async()=>{
+   await api(base+"/reports/"+selectedReport+"/versions/"+selectedVersion+"/publish",{method:"POST",body:"{}"});
+   const v=await api<ReportVersion[]>(base+"/reports/"+selectedReport+"/versions");
+   setVersions(v);setNotice("نسخه گزارش منتشر شد و قابل اجراست.");
+  });
+ }
+ async function runReport(){
+  if(!selectedReport)return;
+  await action(async()=>{
+   const r=await api<ReportRun>(base+"/reports/"+selectedReport+"/runs",{method:"POST",body:JSON.stringify({parameters:{asOfDate}})});
+   setRun(r);setResult(null);
+   if(r.status==="SUCCEEDED"){
+    const rows=await api<Record<string,unknown>[]>(base+"/reports/runs/"+r.id+"/result");setResult(rows);
+    setNotice("گزارش با موفقیت اجرا شد؛ تعداد ردیف: "+(r.rowCount??rows.length));
+   }else setNotice("اجرای گزارش با وضعیت "+r.status+" خاتمه یافت.");
+  });
+ }
+ async function downloadCsv(){
+  if(!run)return;
+  await action(async()=>{
+   const response=await fetch(base+"/reports/runs/"+run.id+"/export.csv",{headers:{Authorization:"Bearer "+accessToken}});
+   if(!response.ok)throw new Error("دریافت فایل CSV ناموفق بود.");
+   const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");
+   a.href=url;a.download="report-"+run.id+".csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+   setNotice("خروجی CSV آماده شد.");
+  });
+ }
+ async function createKpi(){
+  const version=versions.find(v=>v.id===selectedVersion&&v.status==="PUBLISHED");
+  if(!selectedReport||!version)throw new Error("برای تعریف شاخص، نسخه منتشرشده گزارش را انتخاب کنید.");
+  await action(async()=>{
+   const k=await api<Kpi>(base+"/kpis/",{method:"POST",body:JSON.stringify({code:kpiCode,name:kpiName,description:"شاخص مشتق‌شده از گزارش دفتر کل",reportId:selectedReport,reportVersionId:version.id,measure:kpiMeasure,unit:"CURRENCY",targetValue:kpiTarget?Number(kpiTarget):null})});
+   setKpis(old=>[...old,k]);setKpiId(k.id);setNotice("تعریف شاخص کلیدی عملکرد ثبت شد.");
+  });
+ }
+ async function evaluateKpi(){
+  if(!kpiId||!run||run.status!=="SUCCEEDED")throw new Error("ابتدا یک اجرای موفق گزارش مرتبط را انتخاب کنید.");
+  await action(async()=>{
+   await api(base+"/kpis/"+kpiId+"/evaluate",{method:"POST",body:JSON.stringify({reportRunId:run.id,periodStart,periodEnd})});
+   const rows=await api<Snapshot[]>(base+"/kpis/"+kpiId+"/snapshots");setSnapshots(rows);setNotice("مقدار شاخص محاسبه و به‌صورت snapshot ثبت شد.");
+  });
+ }
+ async function loadSnapshots(id:string){
+  setKpiId(id);if(!id)return;
+  await action(async()=>setSnapshots(await api<Snapshot[]>(base+"/kpis/"+id+"/snapshots")));
+ }
+ async function createDashboard(){
+  await action(async()=>{
+   const d=await api<Dashboard>(base+"/dashboards/",{method:"POST",body:JSON.stringify({code:dashboardCode,name:dashboardName,description:"داشبورد مدیریتی مالی",sensitivity:"INTERNAL"})});
+   setDashboards(old=>[...old,d]);setSelectedDashboard(d.id);setNotice("داشبورد ایجاد شد؛ نسخه نخست را با ابزارک گزارش انتخابی بسازید.");
+  });
+ }
+ async function publishDashboard(){
+  if(!selectedDashboard||!selectedReport)return;
+  await action(async()=>{
+   const version=await api<{id:string;version:number}>(base+"/dashboards/"+selectedDashboard+"/versions",{method:"POST",body:JSON.stringify({layoutSpec:{columns:12},widgetSpec:[{type:"report",id:selectedReport,title:"گزارش دفتر کل"}]})});
+   await api(base+"/dashboards/"+selectedDashboard+"/versions/"+version.id+"/publish",{method:"POST",body:"{}"});
+   const current=await api<{version:number;widgets:unknown[]}>(base+"/dashboards/"+selectedDashboard+"/current");
+   setNotice("داشبورد منتشر شد؛ نسخه "+current.version+" با "+current.widgets.length+" ابزارک.");
+  });
+ }
+ return <section className="panel account-panel analytics-workspace">
+  <div className="panel-head"><div><h3>گزارش‌گیری، هوش تجاری و تحلیل مدیریتی</h3><p>کاتالوگ گزارش، نسخه‌بندی، اجرای کنترل‌شده دفتر کل، شاخص‌های کلیدی و داشبوردهای نسخه‌دار.</p></div><span className="tag">متصل به API</span></div>
+  <div className="analytics-toolbar"><label>شناسه شرکت<input value={companyId} onChange={e=>{setCompanyId(e.target.value);setReports([]);setVersions([]);setKpis([]);setDashboards([]);setRun(null);setResult(null);}} placeholder="UUID شرکت" dir="ltr"/></label><button className="primary-button" disabled={!configured||busy} onClick={loadAll}>دریافت اطلاعات تحلیلی</button></div>
+  {error&&<div className="account-alert error" role="alert">{error}</div>}{notice&&<div className="account-alert success" role="status">{notice}</div>}
+  <div className="analytics-grid">
+   <article className="analytics-card">
+    <h4>۱. کاتالوگ و اجرای گزارش</h4>
+    <div className="analytics-fields"><label>کد گزارش<input value={reportCode} onChange={e=>setReportCode(e.target.value)} dir="ltr"/></label><label>عنوان گزارش<input value={reportName} onChange={e=>setReportName(e.target.value)}/></label></div>
+    <div className="analytics-actions"><button className="secondary-button" disabled={!configured||busy} onClick={createReport}>تعریف گزارش</button><button className="secondary-button" disabled={!selectedReport||busy} onClick={createVersion}>ایجاد نسخه دفتر کل</button></div>
+    <label>گزارش<select value={selectedReport} onChange={e=>void selectReport(e.target.value)}><option value="">انتخاب گزارش</option>{reports.map(r=><option key={r.id} value={r.id}>{r.code} · {r.name} · {r.status}</option>)}</select></label>
+    <label>نسخه<select value={selectedVersion} onChange={e=>setSelectedVersion(e.target.value)}><option value="">انتخاب نسخه</option>{versions.map(v=><option key={v.id} value={v.id}>نسخه {v.version} · {v.status}</option>)}</select></label>
+    <div className="analytics-actions"><button className="secondary-button" disabled={!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="DRAFT"} onClick={publishVersion}>انتشار نسخه</button></div>
+    <label>تاریخ مبنا<input type="date" value={asOfDate} onChange={e=>setAsOfDate(e.target.value)}/></label>
+    <div className="analytics-actions"><button className="primary-button" disabled={!selectedReport||!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="PUBLISHED"} onClick={runReport}>اجرای گزارش</button><button className="secondary-button" disabled={!run||run.status!=="SUCCEEDED"||busy} onClick={downloadCsv}>خروجی CSV</button></div>
+    {run&&<p className="account-footnote">آخرین اجرا: {run.status} · شناسه: <code>{run.id}</code></p>}
+    {result&&<div className="table-wrap"><table className="ledger-table"><thead><tr>{Object.keys(result[0]??{}).map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{result.slice(0,100).map((row,i)=><tr key={i}>{Object.keys(result[0]??{}).map(k=><td key={k}>{String(row[k]??"—")}</td>)}</tr>)}</tbody></table>{result.length>100&&<p className="account-footnote">نمایش ۱۰۰ ردیف نخست؛ فایل CSV شامل کل نتیجه است.</p>}</div>}
+   </article>
+   <article className="analytics-card">
+    <h4>۲. شاخص‌های کلیدی عملکرد (KPI)</h4>
+    <div className="analytics-fields"><label>کد شاخص<input value={kpiCode} onChange={e=>setKpiCode(e.target.value)} dir="ltr"/></label><label>عنوان شاخص<input value={kpiName} onChange={e=>setKpiName(e.target.value)}/></label></div>
+    <div className="analytics-fields"><label>سنجه<select value={kpiMeasure} onChange={e=>setKpiMeasure(e.target.value)}><option value="debit">بدهکار</option><option value="credit">بستانکار</option><option value="net">خالص</option></select></label><label>مقدار هدف<input type="number" value={kpiTarget} onChange={e=>setKpiTarget(e.target.value)} dir="ltr"/></label></div>
+    <button className="secondary-button" disabled={!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="PUBLISHED"} onClick={createKpi}>تعریف شاخص بر مبنای نسخه منتشرشده</button>
+    <label>شاخص<select value={kpiId} onChange={e=>void loadSnapshots(e.target.value)}><option value="">انتخاب شاخص</option>{kpis.map(k=><option key={k.id} value={k.id}>{k.code} · {k.name}</option>)}</select></label>
+    <div className="analytics-fields"><label>شروع دوره<input type="date" value={periodStart} onChange={e=>setPeriodStart(e.target.value)}/></label><label>پایان دوره<input type="date" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)}/></label></div>
+    <button className="primary-button" disabled={!kpiId||!run||run.status!=="SUCCEEDED"||busy} onClick={evaluateKpi}>ارزیابی شاخص با اجرای اخیر</button>
+    {snapshots.length>0&&<div className="table-wrap"><table className="ledger-table"><thead><tr><th>پایان دوره</th><th>مقدار</th><th>هدف</th></tr></thead><tbody>{snapshots.map(s=><tr key={s.id}><td>{s.periodEnd}</td><td>{s.value.toLocaleString("fa-IR")}</td><td>{s.target?.toLocaleString("fa-IR")??"—"}</td></tr>)}</tbody></table></div>}
+   </article>
+   <article className="analytics-card">
+    <h4>۳. داشبوردهای مدیریتی</h4>
+    <div className="analytics-fields"><label>کد داشبورد<input value={dashboardCode} onChange={e=>setDashboardCode(e.target.value)} dir="ltr"/></label><label>عنوان داشبورد<input value={dashboardName} onChange={e=>setDashboardName(e.target.value)}/></label></div>
+    <button className="secondary-button" disabled={!configured||busy} onClick={createDashboard}>ایجاد داشبورد</button>
+    <label>داشبورد<select value={selectedDashboard} onChange={e=>setSelectedDashboard(e.target.value)}><option value="">انتخاب داشبورد</option>{dashboards.map(d=><option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}</select></label>
+    <p className="account-footnote">نسخه نخست، گزارش انتخاب‌شده در بخش اول را به‌عنوان ابزارک داشبورد ثبت می‌کند. انتشار نسخه، ساختار و ارجاع ابزارک را تثبیت می‌کند.</p>
+    <button className="primary-button" disabled={!selectedDashboard||!selectedReport||busy} onClick={publishDashboard}>ساخت و انتشار نسخه داشبورد</button>
+   </article>
+  </div>
+  <p className="account-security-note">منبع فعال این نسخه فقط دفتر کل است؛ اجرای SQL دلخواه پذیرفته نمی‌شود. نتیجه هر اجرا به شرکت و مستأجر محدود است، حداکثر ۱۰۰۰ ردیف دارد و محدودیت زمانی پایگاه داده اعمال می‌شود.</p>
+ </section>;
+}
