@@ -44,7 +44,7 @@ END $$;
 -- The owner seeds the fixture; the actual isolation assertion runs as the restricted runtime role.
 SET LOCAL ROLE samaneh_runtime;
 SELECT set_config('app.tenant_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',true);
-DO $$$
+DO $$
 BEGIN
  IF EXISTS(SELECT 1 FROM crm_service_cases WHERE tenant_id=current_setting('app.test_crm_service_tenant')::uuid)
     OR EXISTS(SELECT 1 FROM crm_service_case_history WHERE tenant_id=current_setting('app.test_crm_service_tenant')::uuid) THEN
