@@ -147,7 +147,7 @@ export default function AnalyticsWorkspace(){
   const version=versions.find(v=>v.id===selectedVersion&&v.status==="PUBLISHED");
   if(!selectedReport||!version)throw new Error("برای تعریف شاخص، نسخه منتشرشده گزارش را انتخاب کنید.");
   await action(async()=>{
-   const k=await api<Kpi>(base+"/kpis/",{method:"POST",body:JSON.stringify({code:kpiCode,name:kpiName,description:"شاخص مشتق‌شده از گزارش دفتر کل",reportId:selectedReport,reportVersionId:version.id,measure:kpiMeasure,unit:"CURRENCY",targetValue:kpiTarget?Number(kpiTarget):null})});
+   const k=await api<Kpi>(base+"/kpis/",{method:"POST",body:JSON.stringify({code:kpiCode,name:kpiName,description:"شاخص مشتق‌شده از گزارش دفتر کل",reportId:selectedReport,reportVersionId:version.id,measure:kpiMeasure,unit:kpiMeasure==="quantity"?"COUNT":"CURRENCY",targetValue:kpiTarget?Number(kpiTarget):null})});
    setKpis(old=>[...old,k]);setKpiId(k.id);setNotice("تعریف شاخص کلیدی عملکرد ثبت شد.");
   });
  }
