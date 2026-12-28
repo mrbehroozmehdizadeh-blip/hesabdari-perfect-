@@ -27,20 +27,26 @@ public static class AnalyticsReportEndpoints
             if (!await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "REPORT_CATALOG_READ", ct)) return Results.Forbid();
             var canConfidential = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "REPORT_CONFIDENTIAL_READ", ct);
             var canRestricted = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "REPORT_RESTRICTED_READ", ct);
+            var canInventory = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "INVENTORY_READ", ct);
             await using var cmd = new NpgsqlCommand("""
-                SELECT id,report_code,report_name,description,category,sensitivity,status,current_version,owner_user_id,created_at,updated_at
-                  FROM analytics_report_definitions
-                 WHERE tenant_id=@t AND company_id=@c
-                   AND (@category IS NULL OR category=@category) AND (@status IS NULL OR status=@status)
-                   AND (sensitivity IN ('PUBLIC','INTERNAL') OR (sensitivity='CONFIDENTIAL' AND @canConfidential)
-                        OR (sensitivity='RESTRICTED' AND @canRestricted))
-                 ORDER BY category,report_code LIMIT 500
+                SELECT d.id,d.report_code,d.report_name,d.description,d.category,d.sensitivity,d.status,d.current_version,d.owner_user_id,d.created_at,d.updated_at
+                  FROM analytics_report_definitions d
+                 WHERE d.tenant_id=@t AND d.company_id=@c
+                   AND (@category IS NULL OR d.category=@category) AND (@status IS NULL OR d.status=@status)
+                   AND (d.sensitivity IN ('PUBLIC','INTERNAL') OR (d.sensitivity='CONFIDENTIAL' AND @canConfidential)
+                        OR (d.sensitivity='RESTRICTED' AND @canRestricted))
+                   AND (@canInventory OR NOT EXISTS(
+                       SELECT 1 FROM analytics_report_versions v
+                        WHERE v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
+                          AND v.status='PUBLISHED' AND v.query_spec->>'source'='inventory_movements'))
+                 ORDER BY d.category,d.report_code LIMIT 500
                 """, c, tx);
             cmd.Parameters.AddWithValue("t", tenant); cmd.Parameters.AddWithValue("c", companyId);
             cmd.Parameters.AddWithValue("category", (object?)cat ?? DBNull.Value);
             cmd.Parameters.AddWithValue("status", (object?)state ?? DBNull.Value);
             cmd.Parameters.AddWithValue("canConfidential", canConfidential);
             cmd.Parameters.AddWithValue("canRestricted", canRestricted);
+            cmd.Parameters.AddWithValue("canInventory", canInventory);
             var rows = new List<object>();
             await using (var r = await cmd.ExecuteReaderAsync(ct))
                 while (await r.ReadAsync(ct)) rows.Add(new { id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
@@ -376,22 +382,22 @@ public static class AnalyticsReportEndpoints
     }
     public static async Task<bool> CanAccessReport(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid reportId,CancellationToken ct)
     {
-        string? sensitivity;string? source;
+        string? sensitivity;bool hasInventorySource;
         await using(var cmd=new NpgsqlCommand("""
-            SELECT d.sensitivity,v.query_spec->>'source'
+            SELECT d.sensitivity,COALESCE(bool_or(v.query_spec->>'source'='inventory_movements'),false)
               FROM analytics_report_definitions d
               LEFT JOIN analytics_report_versions v
-                ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
-               AND v.version_number=d.current_version AND v.status='PUBLISHED'
+                ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id AND v.status='PUBLISHED'
              WHERE d.tenant_id=@t AND d.company_id=@c AND d.id=@id
+             GROUP BY d.sensitivity
             """,c,tx)){
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",reportId);
             await using var reader=await cmd.ExecuteReaderAsync(ct);
             if(!await reader.ReadAsync(ct))return false;
-            sensitivity=reader.GetString(0);source=reader.IsDBNull(1)?null:reader.GetString(1);
+            sensitivity=reader.GetString(0);hasInventorySource=reader.GetBoolean(1);
         }
         if(!await CanAccessSensitivity(c,tx,tenant,company,actor,sensitivity!,ct))return false;
-        if(source=="inventory_movements" &&
+        if(hasInventorySource &&
            !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"INVENTORY_READ",ct))return false;
         return true;
     }
