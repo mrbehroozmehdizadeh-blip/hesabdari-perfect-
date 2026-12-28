@@ -126,6 +126,16 @@ export default function AnalyticsWorkspace(){
    setNotice("خروجی CSV آماده شد.");
   });
  }
+ async function downloadXlsx(){
+  if(!run)return;
+  await action(async()=>{
+   const response=await fetch(base+"/reports/runs/"+run.id+"/export.xlsx",{headers:{Authorization:"Bearer "+accessToken}});
+   if(!response.ok)throw new Error("دریافت فایل Excel ناموفق بود.");
+   const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement("a");
+   a.href=url;a.download="report-"+run.id+".xlsx";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+   setNotice("خروجی Excel آماده شد.");
+  });
+ }
  async function createKpi(){
   const version=versions.find(v=>v.id===selectedVersion&&v.status==="PUBLISHED");
   if(!selectedReport||!version)throw new Error("برای تعریف شاخص، نسخه منتشرشده گزارش را انتخاب کنید.");
@@ -218,7 +228,7 @@ export default function AnalyticsWorkspace(){
     <label>نسخه<select value={selectedVersion} onChange={e=>setSelectedVersion(e.target.value)}><option value="">انتخاب نسخه</option>{versions.map(v=><option key={v.id} value={v.id}>نسخه {v.version} · {v.status}</option>)}</select></label>
     <div className="analytics-actions"><button className="secondary-button" disabled={!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="DRAFT"} onClick={publishVersion}>انتشار نسخه</button></div>
     <label>تاریخ مبنا<input type="date" value={asOfDate} onChange={e=>setAsOfDate(e.target.value)}/></label>
-    <div className="analytics-actions"><button className="primary-button" disabled={!selectedReport||!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="PUBLISHED"} onClick={runReport}>اجرای گزارش</button><button className="secondary-button" disabled={!run||run.status!=="SUCCEEDED"||busy} onClick={downloadCsv}>خروجی CSV</button></div>
+    <div className="analytics-actions"><button className="primary-button" disabled={!selectedReport||!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="PUBLISHED"} onClick={runReport}>اجرای گزارش</button><button className="secondary-button" disabled={!run||run.status!=="SUCCEEDED"||busy} onClick={downloadCsv}>خروجی CSV</button><button className="secondary-button" disabled={!run||run.status!=="SUCCEEDED"||busy} onClick={downloadXlsx}>خروجی Excel</button></div>
     {run&&<p className="account-footnote">آخرین اجرا: {run.status} · شناسه: <code>{run.id}</code></p>}
     {result&&<div className="table-wrap"><table className="ledger-table"><thead><tr>{Object.keys(result[0]??{}).map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{result.slice(0,100).map((row,i)=><tr key={i}>{Object.keys(result[0]??{}).map(k=><td key={k}>{String(row[k]??"—")}</td>)}</tr>)}</tbody></table>{result.length>100&&<p className="account-footnote">نمایش ۱۰۰ ردیف نخست؛ فایل CSV شامل کل نتیجه است.</p>}</div>}
    </article>
