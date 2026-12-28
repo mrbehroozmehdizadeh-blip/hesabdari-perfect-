@@ -28,16 +28,16 @@ CREATE TABLE business_contracts(
  created_by uuid NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now(),
- CONSTRAINT fk_contract_company FOREIGN KEY(tenant_id,company_id) REFERENCES companies(tenant_id,id),
- CONSTRAINT fk_contract_partner FOREIGN KEY(tenant_id,company_id,partner_id) REFERENCES business_partners(tenant_id,company_id,id),
- CONSTRAINT fk_contract_currency FOREIGN KEY(tenant_id,company_id,currency_code) REFERENCES company_currencies(tenant_id,company_id,currency_code),
- CONSTRAINT uq_contract_id UNIQUE(tenant_id,company_id,id),
- CONSTRAINT uq_contract_number UNIQUE(tenant_id,company_id,contract_number),
- CONSTRAINT ck_contract_type CHECK(contract_type IN('GENERAL','SALES','PURCHASE','SERVICE','EMPLOYMENT','LEASE','PROJECT','NDA','OTHER')),
- CONSTRAINT ck_contract_status CHECK(status IN('DRAFT','ACTIVE','SUSPENDED','EXPIRED','TERMINATED')),
- CONSTRAINT ck_contract_dates CHECK(end_date IS NULL OR start_date IS NULL OR end_date>=start_date),
- CONSTRAINT ck_contract_title CHECK(length(btrim(title)) BETWEEN 1 AND 200),
- CONSTRAINT ck_contract_number CHECK(length(btrim(contract_number)) BETWEEN 1 AND 50)
+ CONSTRAINT fk_business_contracts_company FOREIGN KEY(tenant_id,company_id) REFERENCES companies(tenant_id,id),
+ CONSTRAINT fk_business_contracts_partner FOREIGN KEY(tenant_id,company_id,partner_id) REFERENCES business_partners(tenant_id,company_id,id),
+ CONSTRAINT fk_business_contracts_currency FOREIGN KEY(tenant_id,company_id,currency_code) REFERENCES company_currencies(tenant_id,company_id,currency_code),
+ CONSTRAINT uq_business_contracts_tenant_company_id UNIQUE(tenant_id,company_id,id),
+ CONSTRAINT uq_business_contracts_number UNIQUE(tenant_id,company_id,contract_number),
+ CONSTRAINT ck_business_contracts_type CHECK(contract_type IN('GENERAL','SALES','PURCHASE','SERVICE','EMPLOYMENT','LEASE','PROJECT','NDA','OTHER')),
+ CONSTRAINT ck_business_contracts_status CHECK(status IN('DRAFT','ACTIVE','SUSPENDED','EXPIRED','TERMINATED')),
+ CONSTRAINT ck_business_contracts_dates CHECK(end_date IS NULL OR start_date IS NULL OR end_date>=start_date),
+ CONSTRAINT ck_business_contracts_title CHECK(length(btrim(title)) BETWEEN 1 AND 200),
+ CONSTRAINT ck_business_contracts_number CHECK(length(btrim(contract_number)) BETWEEN 1 AND 50)
 );
 CREATE INDEX ix_business_contracts_partner ON business_contracts(tenant_id,company_id,partner_id,status);
 CREATE INDEX ix_business_contracts_expiry ON business_contracts(tenant_id,company_id,end_date) WHERE status IN('ACTIVE','SUSPENDED');
@@ -54,14 +54,14 @@ CREATE TABLE business_contract_versions(
  approved_at timestamptz,
  created_by uuid NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now(),
- CONSTRAINT fk_contract_version_contract FOREIGN KEY(tenant_id,company_id,contract_id) REFERENCES business_contracts(tenant_id,company_id,id),
- CONSTRAINT uq_contract_version UNIQUE(tenant_id,company_id,contract_id,version_number),
- CONSTRAINT uq_contract_version_id UNIQUE(tenant_id,company_id,id),
- CONSTRAINT ck_contract_version_number CHECK(version_number>0),
- CONSTRAINT ck_contract_version_status CHECK(status IN('DRAFT','APPROVED','SUPERSEDED')),
- CONSTRAINT ck_contract_version_dates CHECK(effective_to IS NULL OR effective_from IS NULL OR effective_to>=effective_from),
- CONSTRAINT ck_contract_version_approval CHECK((status='DRAFT' AND approved_by IS NULL AND approved_at IS NULL) OR (status IN('APPROVED','SUPERSEDED') AND approved_by IS NOT NULL AND approved_at IS NOT NULL)),
- CONSTRAINT ck_contract_terms CHECK(length(btrim(terms))>0)
+ CONSTRAINT fk_business_contract_versions_contract FOREIGN KEY(tenant_id,company_id,contract_id) REFERENCES business_contracts(tenant_id,company_id,id),
+ CONSTRAINT uq_business_contract_versions_number UNIQUE(tenant_id,company_id,contract_id,version_number),
+ CONSTRAINT uq_business_contract_versions_number_id UNIQUE(tenant_id,company_id,id),
+ CONSTRAINT ck_business_contract_versions_number CHECK(version_number>0),
+ CONSTRAINT ck_business_contract_versions_status CHECK(status IN('DRAFT','APPROVED','SUPERSEDED')),
+ CONSTRAINT ck_business_contract_versions_dates CHECK(effective_to IS NULL OR effective_from IS NULL OR effective_to>=effective_from),
+ CONSTRAINT ck_business_contract_versions_approval CHECK((status='DRAFT' AND approved_by IS NULL AND approved_at IS NULL) OR (status IN('APPROVED','SUPERSEDED') AND approved_by IS NOT NULL AND approved_at IS NOT NULL)),
+ CONSTRAINT ck_business_contract_versions_terms CHECK(length(btrim(terms))>0)
 );
 CREATE INDEX ix_contract_versions_current ON business_contract_versions(tenant_id,company_id,contract_id,version_number DESC);
 
@@ -95,12 +95,12 @@ CREATE TABLE business_contract_obligations(
  created_by uuid NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now(),
- CONSTRAINT fk_contract_obligation_contract FOREIGN KEY(tenant_id,company_id,contract_id) REFERENCES business_contracts(tenant_id,company_id,id),
- CONSTRAINT fk_contract_obligation_partner FOREIGN KEY(tenant_id,company_id,responsible_partner_id) REFERENCES business_partners(tenant_id,company_id,id),
- CONSTRAINT uq_contract_obligation_code UNIQUE(tenant_id,company_id,contract_id,obligation_code),
- CONSTRAINT ck_contract_obligation_status CHECK(status IN('OPEN','IN_PROGRESS','COMPLETED','WAIVED','OVERDUE')),
- CONSTRAINT ck_contract_obligation_description CHECK(length(btrim(description)) BETWEEN 1 AND 500),
- CONSTRAINT ck_contract_obligation_completion CHECK((status='COMPLETED' AND completed_at IS NOT NULL) OR (status<>'COMPLETED' AND completed_at IS NULL))
+ CONSTRAINT fk_business_contract_obligations_contract FOREIGN KEY(tenant_id,company_id,contract_id) REFERENCES business_contracts(tenant_id,company_id,id),
+ CONSTRAINT fk_business_contract_obligations_partner FOREIGN KEY(tenant_id,company_id,responsible_partner_id) REFERENCES business_partners(tenant_id,company_id,id),
+ CONSTRAINT uq_business_contract_obligations_code UNIQUE(tenant_id,company_id,contract_id,obligation_code),
+ CONSTRAINT ck_business_contract_obligations_status CHECK(status IN('OPEN','IN_PROGRESS','COMPLETED','WAIVED','OVERDUE')),
+ CONSTRAINT ck_business_contract_obligations_description CHECK(length(btrim(description)) BETWEEN 1 AND 500),
+ CONSTRAINT ck_business_contract_obligations_completion CHECK((status='COMPLETED' AND completed_at IS NOT NULL) OR (status<>'COMPLETED' AND completed_at IS NULL))
 );
 CREATE INDEX ix_contract_obligations_due ON business_contract_obligations(tenant_id,company_id,due_date,status);
 
