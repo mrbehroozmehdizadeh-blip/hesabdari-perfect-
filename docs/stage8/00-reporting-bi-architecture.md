@@ -37,6 +37,12 @@ Stage 8 builds governed reporting on top of authoritative operational and ledger
 - KPI evaluations are accepted only when the chosen measure exists in the exact published report version and the KPI period end matches that report run's as-of date.
 - Database triggers now reject update/delete operations on persisted report results and KPI snapshots, in addition to restricted runtime grants.
 
+## Batch 7 — KPI alert rules (implementation added)
+- KPI definitions may have company-scoped ABOVE/BELOW threshold rules with INFO/WARNING/CRITICAL severity.
+- Successful KPI evaluation creates an immutable evidence-linked alert event when a rule is breached; event records retain observed value, threshold, KPI snapshot and source rule.
+- Alert events support only OPEN → ACKNOWLEDGED → CLOSED. Each transition appends immutable history and an audit event.
+- Read/manage permissions and tenant/company RLS are separate from KPI read/manage permissions.
+
 ## Explicit non-goals of batch 1
 - No arbitrary SQL execution from user-provided report definitions.
 - No report rendering, query compiler, scheduler, export, dashboard designer, or BI engine is claimed complete.
