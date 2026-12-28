@@ -281,7 +281,7 @@ public static class AnalyticsReportEndpoints
                         includeWarehouse?"w.warehouse_code":null,includeWarehouse?"w.warehouse_name":null}.Where(x=>x is not null));
                     var projection=itemColumns+warehouseColumns;
                     sql=$"""
-                        SELECT {projection}COALESCE(sum(m.quantity_delta),0),COALESCE(sum(m.quantity_delta*m.unit_cost),0)
+                        SELECT {projection}COALESCE(sum(m.quantity_delta),0),COALESCE(sum(CASE WHEN m.quantity_delta>0 THEN m.extended_cost ELSE -m.extended_cost END),0)
                           FROM inventory_stock_movements m
                           JOIN inventory_documents d ON d.tenant_id=m.tenant_id AND d.company_id=m.company_id AND d.id=m.document_id
                           JOIN inventory_items i ON i.tenant_id=m.tenant_id AND i.company_id=m.company_id AND i.id=m.item_id
