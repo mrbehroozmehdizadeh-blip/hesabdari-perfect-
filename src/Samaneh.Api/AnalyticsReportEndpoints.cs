@@ -96,9 +96,12 @@ public static class AnalyticsReportEndpoints
             int version;
             await using(var report=new NpgsqlCommand("SELECT status,current_version FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
-                await using var rr=await report.ExecuteReaderAsync(ct);if(!await rr.ReadAsync(ct))return Results.NotFound();
-                if(rr.GetString(0)=="ARCHIVED")return Results.Conflict(new{error="برای گزارش بایگانی‌شده نسخه جدید ساخته نمی‌شود."});
-                version=rr.GetInt32(1)+1;
+                var state=await report.ExecuteScalarAsync(ct) as string;if(state is null)return Results.NotFound();
+                if(state=="ARCHIVED")return Results.Conflict(new{error="برای گزارش بایگانی‌شده نسخه جدید ساخته نمی‌شود."});
+            }
+            await using(var nextVersion=new NpgsqlCommand("SELECT COALESCE(max(version_number),0)+1 FROM analytics_report_versions WHERE tenant_id=@t AND company_id=@c AND report_id=@r",c,tx)){
+                nextVersion.Parameters.AddWithValue("t",tenant);nextVersion.Parameters.AddWithValue("c",companyId);nextVersion.Parameters.AddWithValue("r",reportId);
+                version=Convert.ToInt32(await nextVersion.ExecuteScalarAsync(ct));
             }
             var id=Guid.NewGuid();
             await using(var cmd=new NpgsqlCommand("""
@@ -152,15 +155,21 @@ public static class AnalyticsReportEndpoints
                 return Results.BadRequest(new{error="پارامترهای اجرا باید یک شیء JSON معتبر با اندازه محدود باشند."});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
-            Guid versionId;
+            Guid versionId; string parameterSchemaJson;
             await using(var report=new NpgsqlCommand("""
-                SELECT v.id FROM analytics_report_definitions d
+                SELECT v.id,v.parameter_schema::text FROM analytics_report_definitions d
                 JOIN analytics_report_versions v ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id
                   AND v.report_id=d.id AND v.version_number=d.current_version AND v.status='PUBLISHED'
                  WHERE d.tenant_id=@t AND d.company_id=@c AND d.id=@r AND d.status='ACTIVE'
                 """,c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
-                var value=await report.ExecuteScalarAsync(ct);if(value is null)return Results.Conflict(new{error="گزارش نسخه منتشرشده و فعال ندارد."});versionId=(Guid)value;
+                await using var rr=await report.ExecuteReaderAsync(ct);
+                if(!await rr.ReadAsync(ct))return Results.Conflict(new{error="گزارش نسخه منتشرشده و فعال ندارد."});
+                versionId=rr.GetGuid(0);parameterSchemaJson=rr.GetString(1);
+            }
+            using(var schema=JsonDocument.Parse(parameterSchemaJson)){
+                if(!ValidateRunParameters(schema.RootElement,input.Parameters,out var parameterError))
+                    return Results.ValidationProblem(new Dictionary<string,string[]>{{"parameters",[parameterError!]}});
             }
             var id=Guid.NewGuid();
             await using(var cmd=new NpgsqlCommand("""
@@ -197,7 +206,7 @@ public static class AnalyticsReportEndpoints
     private static bool ValidateAllowlistedSpec(JsonElement spec,out string? error)
     {
         error=null;
-        if(spec.ValueKind!=JsonValueKind.Object||!spec.TryGetProperty("source",out var source)||source.GetString()!="general_ledger"||
+        if(spec.ValueKind!=JsonValueKind.Object||!spec.TryGetProperty("source",out var source)||source.ValueKind!=JsonValueKind.String||source.GetString()!="general_ledger"||
            !spec.TryGetProperty("dimensions",out var dimensions)||dimensions.ValueKind!=JsonValueKind.Array||
            !spec.TryGetProperty("measures",out var measures)||measures.ValueKind!=JsonValueKind.Array)
         {error="در این نسخه فقط منبع general_ledger با ابعاد و سنجه‌های مجاز پشتیبانی می‌شود.";return false;}
@@ -209,6 +218,18 @@ public static class AnalyticsReportEndpoints
         {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست.";return false;}
         if(spec.EnumerateObject().Any(p=>p.Name is not ("source" or "dimensions" or "measures")))
         {error="ویژگی ناشناخته در مشخصات گزارش مجاز نیست.";return false;}
+        return true;
+    }
+    private static bool ValidateRunParameters(JsonElement schema,JsonElement values,out string? error)
+    {
+        error=null;
+        if(schema.ValueKind!=JsonValueKind.Object||values.ValueKind!=JsonValueKind.Object||
+           !schema.TryGetProperty("asOfDate",out var field)||field.ValueKind!=JsonValueKind.Object||
+           !field.TryGetProperty("type",out var type)||type.ValueKind!=JsonValueKind.String||type.GetString()!="date"||
+           !field.TryGetProperty("required",out var required)||required.ValueKind!=JsonValueKind.True||
+           values.EnumerateObject().Count()!=1||!values.TryGetProperty("asOfDate",out var date)||date.ValueKind!=JsonValueKind.String||
+           !DateOnly.TryParseExact(date.GetString(),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _))
+        {error="برای گزارش دفتر کل فقط پارامتر الزامی asOfDate با قالب YYYY-MM-DD مجاز است.";return false;}
         return true;
     }
     private static string? Normalize(string? value)=>string.IsNullOrWhiteSpace(value)?null:value.Trim().ToUpperInvariant();
