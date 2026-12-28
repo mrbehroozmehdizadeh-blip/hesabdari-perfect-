@@ -80,7 +80,7 @@ export default function AnalyticsWorkspace(){
    const v=await api<ReportVersion[]>(base+"/reports/"+id+"/versions");
    setVersions(v);const published=v.find(x=>x.status==="PUBLISHED");const chosen=published??v[0];
    setSelectedVersion(chosen?.id??"");
-   if(chosen?.querySpec){try{const spec=JSON.parse(chosen.querySpec);if(spec.source==="inventory_movements"){setReportSource("inventory_movements");setKpiMeasure("inventoryValue");}else{setReportSource("general_ledger");setKpiMeasure("net");}}catch{}}
+   if(chosen?.querySpec){try{const spec=JSON.parse(chosen.querySpec);if(spec.source==="inventory_movements"){setReportSource("inventory_movements");setKpiMeasure("inventory_value");}else{setReportSource("general_ledger");setKpiMeasure("net");}}catch{}}
   });
  }
  async function createReport(){
@@ -95,11 +95,11 @@ export default function AnalyticsWorkspace(){
    const v=await api<ReportVersion>(base+"/reports/"+selectedReport+"/versions",{method:"POST",body:JSON.stringify({
     querySpec:reportSource==="general_ledger"
      ?{source:"general_ledger",dimensions:["account"],measures:["debit","credit","net"]}
-     :{source:"inventory_movements",dimensions:["item","warehouse"],measures:["quantity","inventoryValue"]},
+     :{source:"inventory_movements",dimensions:["item","warehouse"],measures:["quantity","inventory_value"]},
     parameterSchema:{asOfDate:{type:"date",required:true}},
     outputSchema:reportSource==="general_ledger"
      ?{columns:["accountCode","accountName","debit","credit","net"]}
-     :{columns:["itemCode","itemName","warehouseCode","warehouseName","quantity","inventoryValue"]}
+     :{columns:["itemCode","itemName","warehouseCode","warehouseName","quantity","inventory_value"]}
    })});
    setVersions(old=>[v,...old]);setSelectedVersion(v.id);setNotice("نسخه پیش‌نویس ایجاد شد؛ برای استفاده باید منتشر شود.");
   });
@@ -229,7 +229,7 @@ export default function AnalyticsWorkspace(){
   <div className="analytics-grid">
    <article className="analytics-card">
     <h4>۱. کاتالوگ و اجرای گزارش</h4>
-    <div className="analytics-fields"><label>منبع گزارش<select value={reportSource} onChange={e=>{const value=e.target.value as "general_ledger"|"inventory_movements";setReportSource(value);setReportCode(value==="general_ledger"?"GL_TRIAL_BALANCE":"INVENTORY_MOVEMENT_VALUE");setReportName(value==="general_ledger"?"تراز دفتر کل":"گردش و ارزش موجودی");setKpiMeasure(value==="general_ledger"?"net":"inventoryValue");}}><option value="general_ledger">دفتر کل</option><option value="inventory_movements">گردش موجودی انبار</option></select></label><label>کد گزارش<input value={reportCode} onChange={e=>setReportCode(e.target.value)} dir="ltr"/></label><label>عنوان گزارش<input value={reportName} onChange={e=>setReportName(e.target.value)}/></label></div>
+    <div className="analytics-fields"><label>منبع گزارش<select value={reportSource} onChange={e=>{const value=e.target.value as "general_ledger"|"inventory_movements";setReportSource(value);setReportCode(value==="general_ledger"?"GL_TRIAL_BALANCE":"INVENTORY_MOVEMENT_VALUE");setReportName(value==="general_ledger"?"تراز دفتر کل":"گردش و ارزش موجودی");setKpiMeasure(value==="general_ledger"?"net":"inventory_value");}}><option value="general_ledger">دفتر کل</option><option value="inventory_movements">گردش موجودی انبار</option></select></label><label>کد گزارش<input value={reportCode} onChange={e=>setReportCode(e.target.value)} dir="ltr"/></label><label>عنوان گزارش<input value={reportName} onChange={e=>setReportName(e.target.value)}/></label></div>
     <div className="analytics-actions"><button className="secondary-button" disabled={!configured||busy} onClick={createReport}>تعریف گزارش</button><button className="secondary-button" disabled={!selectedReport||busy} onClick={createVersion}>ایجاد نسخه {reportSource==="general_ledger"?"دفتر کل":"موجودی انبار"}</button></div>
     <label>گزارش<select value={selectedReport} onChange={e=>void selectReport(e.target.value)}><option value="">انتخاب گزارش</option>{reports.map(r=><option key={r.id} value={r.id}>{r.code} · {r.name} · {r.status}</option>)}</select></label>
     <label>نسخه<select value={selectedVersion} onChange={e=>setSelectedVersion(e.target.value)}><option value="">انتخاب نسخه</option>{versions.map(v=><option key={v.id} value={v.id}>نسخه {v.version} · {v.status}</option>)}</select></label>
@@ -242,7 +242,7 @@ export default function AnalyticsWorkspace(){
    <article className="analytics-card">
     <h4>۲. شاخص‌های کلیدی عملکرد (KPI)</h4>
     <div className="analytics-fields"><label>کد شاخص<input value={kpiCode} onChange={e=>setKpiCode(e.target.value)} dir="ltr"/></label><label>عنوان شاخص<input value={kpiName} onChange={e=>setKpiName(e.target.value)}/></label></div>
-    <div className="analytics-fields"><label>سنجه<select value={kpiMeasure} onChange={e=>setKpiMeasure(e.target.value)}>{reportSource==="general_ledger"?<><option value="debit">بدهکار</option><option value="credit">بستانکار</option><option value="net">خالص</option></>:<><option value="quantity">مقدار خالص گردش</option><option value="inventoryValue">ارزش خالص گردش</option></>}</select></label><label>مقدار هدف<input type="number" value={kpiTarget} onChange={e=>setKpiTarget(e.target.value)} dir="ltr"/></label></div>
+    <div className="analytics-fields"><label>سنجه<select value={kpiMeasure} onChange={e=>setKpiMeasure(e.target.value)}>{reportSource==="general_ledger"?<><option value="debit">بدهکار</option><option value="credit">بستانکار</option><option value="net">خالص</option></>:<><option value="quantity">مقدار خالص گردش</option><option value="inventory_value">ارزش خالص گردش</option></>}</select></label><label>مقدار هدف<input type="number" value={kpiTarget} onChange={e=>setKpiTarget(e.target.value)} dir="ltr"/></label></div>
     <button className="secondary-button" disabled={!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="PUBLISHED"} onClick={createKpi}>تعریف شاخص بر مبنای نسخه منتشرشده</button>
     <label>شاخص<select value={kpiId} onChange={e=>void loadSnapshots(e.target.value)}><option value="">انتخاب شاخص</option>{kpis.map(k=><option key={k.id} value={k.id}>{k.code} · {k.name}</option>)}</select></label>
     <div className="analytics-fields"><label>شروع دوره<input type="date" value={periodStart} onChange={e=>setPeriodStart(e.target.value)}/></label><label>پایان دوره<input type="date" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)}/></label></div>
