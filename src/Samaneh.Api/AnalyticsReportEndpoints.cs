@@ -232,12 +232,12 @@ public static class AnalyticsReportEndpoints
                 await rr.CloseAsync();
                 if(!await CanAccessSensitivity(c,tx,tenant,companyId,actor,sensitivity,ct))return Results.Forbid();
             }
-            using(var schema=JsonDocument.Parse(parameterSchemaJson)){
-                if(!ValidateRunParameters(schema.RootElement,input.Parameters,out var parameterError))
-                    return Results.ValidationProblem(new Dictionary<string,string[]>{{"parameters",[parameterError!]}});
-            }
             using var querySpec=JsonDocument.Parse(querySpecJson);
             var sourceCode=querySpec.RootElement.GetProperty("source").GetString()!;
+            using(var schema=JsonDocument.Parse(parameterSchemaJson)){
+                if(!ValidateRunParameters(schema.RootElement,input.Parameters,sourceCode,out var parameterError))
+                    return Results.ValidationProblem(new Dictionary<string,string[]>{{"parameters",[parameterError!]}});
+            }
             var dimensions=querySpec.RootElement.GetProperty("dimensions");
             var measures=querySpec.RootElement.GetProperty("measures");
             var includeAccount=dimensions.EnumerateArray().Any(x=>x.GetString()=="account");
@@ -327,6 +327,7 @@ public static class AnalyticsReportEndpoints
                               LEFT JOIN invoice_settlements s ON s.tenant_id=d.tenant_id AND s.company_id=d.company_id
                                AND s.invoice_id=d.id AND s.settlement_date<=@asOfDate
                              WHERE d.tenant_id=@t AND d.company_id=@c AND d.invoice_date<=@asOfDate
+                           AND d.currency_code=@currencyCode
                              GROUP BY d.id
                         )
                         SELECT invoice_type,currency_code,
@@ -341,6 +342,7 @@ public static class AnalyticsReportEndpoints
                 }
                 await using var query=new NpgsqlCommand(sql,c,tx){CommandTimeout=20};
                 query.Parameters.AddWithValue("t",tenant);query.Parameters.AddWithValue("c",companyId);query.Parameters.AddWithValue("asOfDate",asOfDate);
+                if(sourceCode=="invoice_aging")query.Parameters.AddWithValue("currencyCode",input.Parameters.GetProperty("currencyCode").GetString()!);
                 await using var reader=await query.ExecuteReaderAsync(ct);
                 while(await reader.ReadAsync(ct)){
                     if(rows.Count>=1000)throw new InvalidOperationException("REPORT_ROW_LIMIT");
@@ -659,16 +661,27 @@ public static class AnalyticsReportEndpoints
         {error="در نسخه فعلی، پارامتر الزامی asOfDate و ستون‌های خروجی دفتر کل باید مطابق فهرست مجاز تعریف شوند.";return false;}
         return true;
     }
-    private static bool ValidateRunParameters(JsonElement schema,JsonElement values,out string? error)
+    private static bool ValidateRunParameters(JsonElement schema,JsonElement values,string sourceCode,out string? error)
     {
         error=null;
         if(schema.ValueKind!=JsonValueKind.Object||values.ValueKind!=JsonValueKind.Object||
-           !schema.TryGetProperty("asOfDate",out var field)||field.ValueKind!=JsonValueKind.Object||
-           !field.TryGetProperty("type",out var type)||type.ValueKind!=JsonValueKind.String||type.GetString()!="date"||
-           !field.TryGetProperty("required",out var required)||required.ValueKind!=JsonValueKind.True||
-           values.EnumerateObject().Count()!=1||!values.TryGetProperty("asOfDate",out var date)||date.ValueKind!=JsonValueKind.String||
+           !schema.TryGetProperty("asOfDate",out var dateField)||dateField.ValueKind!=JsonValueKind.Object||
+           !dateField.TryGetProperty("type",out var dateType)||dateType.ValueKind!=JsonValueKind.String||dateType.GetString()!="date"||
+           !dateField.TryGetProperty("required",out var dateRequired)||dateRequired.ValueKind!=JsonValueKind.True||
+           !values.TryGetProperty("asOfDate",out var date)||date.ValueKind!=JsonValueKind.String||
            !DateOnly.TryParseExact(date.GetString(),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _))
-        {error="برای گزارش دفتر کل فقط پارامتر الزامی asOfDate با قالب YYYY-MM-DD مجاز است.";return false;}
+        {error="پارامتر asOfDate با قالب YYYY-MM-DD الزامی است.";return false;}
+        if(sourceCode=="invoice_aging"){
+            if(!schema.TryGetProperty("currencyCode",out var currencyField)||currencyField.ValueKind!=JsonValueKind.Object||
+               !currencyField.TryGetProperty("type",out var currencyType)||currencyType.GetString()!="string"||
+               !currencyField.TryGetProperty("required",out var currencyRequired)||currencyRequired.ValueKind!=JsonValueKind.True||
+               !values.TryGetProperty("currencyCode",out var currency)||currency.ValueKind!=JsonValueKind.String||
+               !System.Text.RegularExpressions.Regex.IsMatch(currency.GetString()??"","^[A-Z]{3}$")||
+               values.EnumerateObject().Count()!=2)
+            {error="برای گزارش سنی فاکتورها، currencyCode سه‌حرفی و asOfDate الزامی است تا ارزها با هم جمع نشوند.";return false;}
+        }else if(values.EnumerateObject().Count()!=1){
+            error="برای این منبع فقط پارامتر asOfDate مجاز است.";return false;
+        }
         return true;
     }
     private static string? Normalize(string? value)=>string.IsNullOrWhiteSpace(value)?null:value.Trim().ToUpperInvariant();
