@@ -245,8 +245,6 @@ public static class AnalyticsReportEndpoints
             var includeWarehouse=dimensions.EnumerateArray().Any(x=>x.GetString()=="warehouse");
             var includePeriod=dimensions.EnumerateArray().Any(x=>x.GetString()=="period");
             var includeCurrency=dimensions.EnumerateArray().Any(x=>x.GetString()=="currency");
-            var includeInvoiceType=dimensions.EnumerateArray().Any(x=>x.GetString()=="invoice_type");
-            var includeAgingBucket=dimensions.EnumerateArray().Any(x=>x.GetString()=="aging_bucket");
             var requestedMeasures=measures.EnumerateArray().Select(x=>x.GetString()!).ToHashSet(StringComparer.Ordinal);
             var asOfDate=DateOnly.ParseExact(input.Parameters.GetProperty("asOfDate").GetString()!,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
             if(sourceCode=="inventory_movements" &&
@@ -494,11 +492,12 @@ public static class AnalyticsReportEndpoints
     }
     public static async Task<bool> CanAccessReport(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid reportId,CancellationToken ct)
     {
-        string? sensitivity;bool hasInventorySource;bool hasPayrollSource;
+        string? sensitivity;bool hasInventorySource;bool hasPayrollSource;bool hasInvoiceSource;
         await using(var cmd=new NpgsqlCommand("""
             SELECT d.sensitivity,
                    COALESCE(bool_or(v.query_spec->>'source'='inventory_movements'),false),
-                   COALESCE(bool_or(v.query_spec->>'source'='payroll_summary'),false)
+                   COALESCE(bool_or(v.query_spec->>'source'='payroll_summary'),false),
+                   COALESCE(bool_or(v.query_spec->>'source'='invoice_aging'),false)
               FROM analytics_report_definitions d
               LEFT JOIN analytics_report_versions v
                 ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id AND v.status='PUBLISHED'
@@ -508,13 +507,15 @@ public static class AnalyticsReportEndpoints
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",reportId);
             await using var reader=await cmd.ExecuteReaderAsync(ct);
             if(!await reader.ReadAsync(ct))return false;
-            sensitivity=reader.GetString(0);hasInventorySource=reader.GetBoolean(1);hasPayrollSource=reader.GetBoolean(2);
+            sensitivity=reader.GetString(0);hasInventorySource=reader.GetBoolean(1);hasPayrollSource=reader.GetBoolean(2);hasInvoiceSource=reader.GetBoolean(3);
         }
         if(!await CanAccessSensitivity(c,tx,tenant,company,actor,sensitivity!,ct))return false;
         if(hasInventorySource &&
            !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"INVENTORY_READ",ct))return false;
         if(hasPayrollSource && (sensitivity is not ("CONFIDENTIAL" or "RESTRICTED") ||
            !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"PAYROLL_READ",ct)))return false;
+        if(hasInvoiceSource &&
+           !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"INVOICES_READ",ct))return false;
         return true;
     }
     public static async Task<bool> CanAccessKpi(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid kpiId,CancellationToken ct)
