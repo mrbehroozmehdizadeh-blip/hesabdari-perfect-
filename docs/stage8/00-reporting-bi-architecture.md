@@ -32,6 +32,11 @@ Stage 8 builds governed reporting on top of authoritative operational and ledger
 - KPI snapshots are append-only and all KPI/dashboard tables enforce tenant RLS and least-privilege runtime grants.
 - Dashboard rendering in the web client, scheduled KPI refresh, alert thresholds, cross-company consolidation and advanced visualization are not yet complete.
 
+## Batch 6 — Trend analysis and integrity hardening
+- A bounded general-ledger trend endpoint aggregates monthly debit, credit and net movement for a caller-supplied range capped at three years; month-over-month percentages are calculated with explicit null handling for a zero prior period.
+- KPI evaluations are accepted only when the chosen measure exists in the exact published report version and the KPI period end matches that report run's as-of date.
+- Database triggers now reject update/delete operations on persisted report results and KPI snapshots, in addition to restricted runtime grants.
+
 ## Explicit non-goals of batch 1
 - No arbitrary SQL execution from user-provided report definitions.
 - No report rendering, query compiler, scheduler, export, dashboard designer, or BI engine is claimed complete.
