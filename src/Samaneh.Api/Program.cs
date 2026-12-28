@@ -570,6 +570,7 @@ if (authenticationConfigured)
     BusinessPartnerTreasuryEndpoints.Map(app);
     ExchangeRateEndpoints.Map(app);
     AnalyticsReportEndpoints.Map(app);
+    AnalyticsKpiEndpoints.Map(app);
     CrmEndpoints.Map(app);
     CrmServiceEndpoints.Map(app);
     ContractEndpoints.Map(app);
