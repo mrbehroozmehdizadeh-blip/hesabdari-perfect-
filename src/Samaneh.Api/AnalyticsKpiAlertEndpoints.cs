@@ -65,6 +65,7 @@ public static class AnalyticsKpiAlertEndpoints
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_ALERT_READ",ct))return Results.Forbid();
             var canConfidential=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CONFIDENTIAL_READ",ct);
             var canRestricted=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RESTRICTED_READ",ct);
+            var canInventory=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct);
             await using var cmd=new NpgsqlCommand("""
                 SELECT e.id,e.kpi_id,k.kpi_code,k.kpi_name,r.rule_code,e.observed_value,e.threshold_value,e.severity,e.status,e.triggered_at,
                        e.acknowledged_at,e.closed_at
@@ -72,13 +73,16 @@ public static class AnalyticsKpiAlertEndpoints
                  JOIN analytics_kpi_definitions k ON k.tenant_id=e.tenant_id AND k.company_id=e.company_id AND k.id=e.kpi_id
                  JOIN analytics_kpi_alert_rules r ON r.tenant_id=e.tenant_id AND r.company_id=e.company_id AND r.id=e.rule_id
                  JOIN analytics_report_definitions d ON d.tenant_id=k.tenant_id AND d.company_id=k.company_id AND d.id=k.report_id
+                 JOIN analytics_report_versions v ON v.tenant_id=k.tenant_id AND v.company_id=k.company_id AND v.id=k.report_version_id
                  WHERE e.tenant_id=@t AND e.company_id=@c AND (@status IS NULL OR e.status=@status)
                    AND (d.sensitivity IN ('PUBLIC','INTERNAL') OR (d.sensitivity='CONFIDENTIAL' AND @confidential)
                         OR (d.sensitivity='RESTRICTED' AND @restricted))
+                   AND (@inventory OR v.query_spec->>'source' IS DISTINCT FROM 'inventory_movements')
                  ORDER BY e.triggered_at DESC LIMIT 500
                 """,c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.Add("status",NpgsqlTypes.NpgsqlDbType.Varchar).Value=(object?)state??DBNull.Value;
             cmd.Parameters.AddWithValue("confidential",canConfidential);cmd.Parameters.AddWithValue("restricted",canRestricted);
+            cmd.Parameters.AddWithValue("inventory",canInventory);
             var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
                 while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),kpiId=r.GetGuid(1),kpiCode=r.GetString(2),kpiName=r.GetString(3),
                     ruleCode=r.GetString(4),observedValue=r.GetDecimal(5),thresholdValue=r.GetDecimal(6),severity=r.GetString(7),status=r.GetString(8),
