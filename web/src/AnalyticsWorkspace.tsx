@@ -213,7 +213,11 @@ export default function AnalyticsWorkspace(){
    setDashboardView(current);setDashboardResult(null);
    const reportWidget=current.widgets.find(w=>w.type==="report");
    if(reportWidget){
-    const execution=await api<ReportRun>(base+"/reports/"+reportWidget.id+"/runs",{method:"POST",body:JSON.stringify({parameters:reportSource==="invoice_aging"?{asOfDate,currencyCode}:{asOfDate}})});
+    const reportVersions=await api<ReportVersion[]>(base+"/reports/"+reportWidget.id+"/versions");
+    const published=reportVersions.find(v=>v.status==="PUBLISHED");
+    const source=published?.querySpec?JSON.parse(published.querySpec).source:null;
+    const parameters=source==="invoice_aging"?{asOfDate,currencyCode}:{asOfDate};
+    const execution=await api<ReportRun>(base+"/reports/"+reportWidget.id+"/runs",{method:"POST",body:JSON.stringify({parameters})});
     if(execution.status!=="SUCCEEDED")throw new Error("اجرای ابزارک گزارش داشبورد موفق نبود.");
     setDashboardResult(await api<Record<string,unknown>[]>(base+"/reports/runs/"+execution.id+"/result"));
    }
