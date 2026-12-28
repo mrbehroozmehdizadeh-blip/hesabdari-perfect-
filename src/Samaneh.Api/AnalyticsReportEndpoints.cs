@@ -28,6 +28,7 @@ public static class AnalyticsReportEndpoints
             var canConfidential = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "REPORT_CONFIDENTIAL_READ", ct);
             var canRestricted = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "REPORT_RESTRICTED_READ", ct);
             var canInventory = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "INVENTORY_READ", ct);
+            var canPayroll = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "PAYROLL_READ", ct);
             await using var cmd = new NpgsqlCommand("""
                 SELECT d.id,d.report_code,d.report_name,d.description,d.category,d.sensitivity,d.status,d.current_version,d.owner_user_id,d.created_at,d.updated_at
                   FROM analytics_report_definitions d
@@ -39,6 +40,10 @@ public static class AnalyticsReportEndpoints
                        SELECT 1 FROM analytics_report_versions v
                         WHERE v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
                           AND v.status='PUBLISHED' AND v.query_spec->>'source'='inventory_movements'))
+                   AND (@canPayroll OR NOT EXISTS(
+                       SELECT 1 FROM analytics_report_versions v
+                        WHERE v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
+                          AND v.status='PUBLISHED' AND v.query_spec->>'source'='payroll_summary'))
                  ORDER BY d.category,d.report_code LIMIT 500
                 """, c, tx);
             cmd.Parameters.AddWithValue("t", tenant); cmd.Parameters.AddWithValue("c", companyId);
@@ -47,6 +52,7 @@ public static class AnalyticsReportEndpoints
             cmd.Parameters.AddWithValue("canConfidential", canConfidential);
             cmd.Parameters.AddWithValue("canRestricted", canRestricted);
             cmd.Parameters.AddWithValue("canInventory", canInventory);
+            cmd.Parameters.AddWithValue("canPayroll", canPayroll);
             var rows = new List<object>();
             await using (var r = await cmd.ExecuteReaderAsync(ct))
                 while (await r.ReadAsync(ct)) rows.Add(new { id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
@@ -109,8 +115,17 @@ public static class AnalyticsReportEndpoints
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CATALOG_MANAGE",ct))return Results.Forbid();
             if(!await CanAccessReport(c,tx,tenant,companyId,actor,reportId,ct))return Results.Forbid();
-            if(input.QuerySpec.GetProperty("source").GetString()=="inventory_movements" &&
+            var requestedSource=input.QuerySpec.GetProperty("source").GetString();
+            if(requestedSource=="inventory_movements" &&
                !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
+            if(requestedSource=="payroll_summary"){
+                if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"PAYROLL_READ",ct))return Results.Forbid();
+                await using var sensitivityCheck=new NpgsqlCommand("SELECT sensitivity FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r",c,tx);
+                sensitivityCheck.Parameters.AddWithValue("t",tenant);sensitivityCheck.Parameters.AddWithValue("c",companyId);sensitivityCheck.Parameters.AddWithValue("r",reportId);
+                var sensitivity=await sensitivityCheck.ExecuteScalarAsync(ct) as string;
+                if(sensitivity is not ("CONFIDENTIAL" or "RESTRICTED"))
+                    return Results.ValidationProblem(new Dictionary<string,string[]>{{"sensitivity",["گزارش تجمیعی حقوق و دستمزد باید حداقل سطح محرمانه داشته باشد."]}});
+            }
             int version;
             await using(var report=new NpgsqlCommand("SELECT status,current_version FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
@@ -150,6 +165,14 @@ public static class AnalyticsReportEndpoints
                 var sourceCode=await source.ExecuteScalarAsync(ct) as string;
                 if(sourceCode=="inventory_movements" &&
                    !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
+                if(sourceCode=="payroll_summary"){
+                    if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"PAYROLL_READ",ct))return Results.Forbid();
+                    await using var sensitivityCheck=new NpgsqlCommand("SELECT sensitivity FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r",c,tx);
+                    sensitivityCheck.Parameters.AddWithValue("t",tenant);sensitivityCheck.Parameters.AddWithValue("c",companyId);sensitivityCheck.Parameters.AddWithValue("r",reportId);
+                    var sensitivity=await sensitivityCheck.ExecuteScalarAsync(ct) as string;
+                    if(sensitivity is not ("CONFIDENTIAL" or "RESTRICTED"))
+                        return Results.ValidationProblem(new Dictionary<string,string[]>{{"sensitivity",["گزارش تجمیعی حقوق و دستمزد باید حداقل سطح محرمانه داشته باشد."]}});
+                }
             }
             await using(var report=new NpgsqlCommand("SELECT status FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
@@ -210,10 +233,14 @@ public static class AnalyticsReportEndpoints
             var includeAccount=dimensions.EnumerateArray().Any(x=>x.GetString()=="account");
             var includeItem=dimensions.EnumerateArray().Any(x=>x.GetString()=="item");
             var includeWarehouse=dimensions.EnumerateArray().Any(x=>x.GetString()=="warehouse");
+            var includePeriod=dimensions.EnumerateArray().Any(x=>x.GetString()=="period");
+            var includeCurrency=dimensions.EnumerateArray().Any(x=>x.GetString()=="currency");
             var requestedMeasures=measures.EnumerateArray().Select(x=>x.GetString()!).ToHashSet(StringComparer.Ordinal);
             var asOfDate=DateOnly.ParseExact(input.Parameters.GetProperty("asOfDate").GetString()!,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
             if(sourceCode=="inventory_movements" &&
                !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
+            if(sourceCode=="payroll_summary" &&
+               !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"PAYROLL_READ",ct))return Results.Forbid();
             var id=Guid.NewGuid();
             await using(var cmd=new NpgsqlCommand("""
                 INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters)
