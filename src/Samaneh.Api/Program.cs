@@ -572,6 +572,7 @@ if (authenticationConfigured)
     CrmEndpoints.Map(app);
     CrmServiceEndpoints.Map(app);
     ContractEndpoints.Map(app);
+    DocumentCorrespondenceEndpoints.Map(app);
     InvoiceEndpoints.Map(app);
     SourceDocumentJournalEndpoints.Map(app);
     InventoryEndpoints.Map(app);
