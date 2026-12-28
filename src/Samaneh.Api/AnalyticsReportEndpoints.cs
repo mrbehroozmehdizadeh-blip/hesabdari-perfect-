@@ -341,7 +341,7 @@ public static class AnalyticsReportEndpoints
         var value=await cmd.ExecuteScalarAsync(ct);
         return value is Guid reportId && await CanAccessReport(c,tx,tenant,company,actor,reportId,ct);
     }
-    private static async Task<bool> CanAccessReport(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid reportId,CancellationToken ct)
+    public static async Task<bool> CanAccessReport(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid reportId,CancellationToken ct)
     {
         await using var cmd=new NpgsqlCommand("SELECT sensitivity FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx);
         cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",reportId);
