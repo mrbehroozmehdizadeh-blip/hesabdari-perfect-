@@ -376,10 +376,24 @@ public static class AnalyticsReportEndpoints
     }
     public static async Task<bool> CanAccessReport(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid reportId,CancellationToken ct)
     {
-        await using var cmd=new NpgsqlCommand("SELECT sensitivity FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx);
-        cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",reportId);
-        var sensitivity=await cmd.ExecuteScalarAsync(ct) as string;
-        return sensitivity is not null && await CanAccessSensitivity(c,tx,tenant,company,actor,sensitivity,ct);
+        string? sensitivity;string? source;
+        await using(var cmd=new NpgsqlCommand("""
+            SELECT d.sensitivity,v.query_spec->>'source'
+              FROM analytics_report_definitions d
+              LEFT JOIN analytics_report_versions v
+                ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
+               AND v.version_number=d.current_version AND v.status='PUBLISHED'
+             WHERE d.tenant_id=@t AND d.company_id=@c AND d.id=@id
+            """,c,tx)){
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",reportId);
+            await using var reader=await cmd.ExecuteReaderAsync(ct);
+            if(!await reader.ReadAsync(ct))return false;
+            sensitivity=reader.GetString(0);source=reader.IsDBNull(1)?null:reader.GetString(1);
+        }
+        if(!await CanAccessSensitivity(c,tx,tenant,company,actor,sensitivity!,ct))return false;
+        if(source=="inventory_movements" &&
+           !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"INVENTORY_READ",ct))return false;
+        return true;
     }
     public static async Task<bool> CanAccessKpi(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid kpiId,CancellationToken ct)
     {
