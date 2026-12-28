@@ -304,6 +304,28 @@ public static class AnalyticsReportEndpoints
         if(spec.EnumerateObject().Any(p=>p.Name is not ("source" or "dimensions" or "measures")))
         {error="ویژگی ناشناخته در مشخصات گزارش مجاز نیست.";return false;}
         return true;
+
+        group.MapGet("/runs/{runId:guid}/export.csv", async Task<IResult> (Guid companyId, Guid runId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
+        {
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("SELECT result_json::text FROM analytics_report_run_results WHERE tenant_id=@t AND company_id=@c AND run_id=@id",c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",runId);
+            var json=await cmd.ExecuteScalarAsync(ct) as string;await tx.CommitAsync(ct);if(json is null)return Results.NotFound();
+            using var doc=JsonDocument.Parse(json);var output=new StringBuilder();
+            var columns=doc.RootElement.GetArrayLength()>0?doc.RootElement[0].EnumerateObject().Select(p=>p.Name).ToArray():Array.Empty<string>();
+            output.AppendLine(string.Join(",",columns.Select(CsvEscape)));
+            foreach(var row in doc.RootElement.EnumerateArray())
+                output.AppendLine(string.Join(",",columns.Select(key=>row.TryGetProperty(key,out var v)?CsvEscape(v.ToString()):"")));
+            return Results.File(new UTF8Encoding(true).GetBytes(output.ToString()),"text/csv; charset=utf-8",$"report-{runId}.csv");
+        });
+
+    }
+    private static string CsvEscape(string value)
+    {
+        var safe=value.Length>0&&"=+-@".Contains(value[0])?"'"+value:value;
+        return "\""+safe.Replace("\"","\"\"")+"\"";
     }
     private static bool ValidateSchemas(JsonElement parameters,JsonElement output,out string? error)
     {
