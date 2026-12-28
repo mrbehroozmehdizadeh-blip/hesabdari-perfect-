@@ -50,6 +50,7 @@ CREATE TABLE analytics_report_versions(
  CONSTRAINT fk_analytics_report_version_report FOREIGN KEY(tenant_id,company_id,report_id) REFERENCES analytics_report_definitions(tenant_id,company_id,id),
  CONSTRAINT uq_analytics_report_version UNIQUE(tenant_id,company_id,report_id,version_number),
  CONSTRAINT uq_analytics_report_version_id UNIQUE(tenant_id,company_id,id),
+ CONSTRAINT uq_analytics_report_version_report UNIQUE(tenant_id,company_id,report_id,id),
  CONSTRAINT ck_analytics_report_version_number CHECK(version_number>0),
  CONSTRAINT ck_analytics_report_query_object CHECK(jsonb_typeof(query_spec)='object'),
  CONSTRAINT ck_analytics_report_parameter_object CHECK(jsonb_typeof(parameter_schema)='object'),
@@ -85,7 +86,7 @@ CREATE TABLE analytics_report_runs(
  parameters jsonb NOT NULL DEFAULT '{}'::jsonb,
  requested_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz, finished_at timestamptz,
  result_storage_key varchar(500), result_row_count bigint, error_code varchar(80),
- CONSTRAINT fk_analytics_run_version FOREIGN KEY(tenant_id,company_id,report_version_id) REFERENCES analytics_report_versions(tenant_id,company_id,id),
+ CONSTRAINT fk_analytics_run_version FOREIGN KEY(tenant_id,company_id,report_id,report_version_id) REFERENCES analytics_report_versions(tenant_id,company_id,report_id,id),
  CONSTRAINT fk_analytics_run_report FOREIGN KEY(tenant_id,company_id,report_id) REFERENCES analytics_report_definitions(tenant_id,company_id,id),
  CONSTRAINT uq_analytics_run_id UNIQUE(tenant_id,company_id,id),
  CONSTRAINT ck_analytics_run_status CHECK(status IN('QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED')),
@@ -104,6 +105,7 @@ CREATE INDEX ix_analytics_runs_report ON analytics_report_runs(tenant_id,company
 CREATE OR REPLACE FUNCTION guard_analytics_report_run_transition()
 RETURNS trigger LANGUAGE plpgsql AS $report_run$
 BEGIN
+ IF OLD.status IN('SUCCEEDED','FAILED','CANCELLED') THEN RAISE EXCEPTION 'Terminal report runs are immutable'; END IF;
  IF (NEW.tenant_id,NEW.company_id,NEW.report_id,NEW.report_version_id,NEW.requested_by,NEW.parameters,NEW.requested_at)
    IS DISTINCT FROM
     (OLD.tenant_id,OLD.company_id,OLD.report_id,OLD.report_version_id,OLD.requested_by,OLD.parameters,OLD.requested_at) THEN
