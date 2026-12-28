@@ -18,9 +18,9 @@ BEGIN
  UPDATE analytics_report_definitions SET status='ACTIVE',current_version=1 WHERE id=report;
  INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters)
  VALUES(v_run_id,t,c,report,version_id,actor,'{"asOfDate":"2026-12-31"}');
- UPDATE analytics_report_runs SET status='RUNNING',started_at=now() WHERE id=run_id;
+ UPDATE analytics_report_runs SET status='RUNNING',started_at=now() WHERE id=v_run_id;
  INSERT INTO analytics_report_run_results(tenant_id,company_id,run_id,result_json)
- VALUES(t,c,run_id,'[{"accountCode":"100","debit":125.00,"credit":0}]');
+ VALUES(t,c,v_run_id,'[{"accountCode":"100","debit":125.00,"credit":0}]');
  UPDATE analytics_report_runs SET status='SUCCEEDED',finished_at=now(),
   result_storage_key='db://analytics_report_run_results/'||v_run_id::text,result_row_count=1 WHERE id=v_run_id;
  IF NOT EXISTS(SELECT 1 FROM analytics_report_run_results WHERE tenant_id=t AND company_id=c AND run_id=v_run_id) THEN
