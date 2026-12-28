@@ -56,13 +56,14 @@ public static class AnalyticsDashboardEndpoints
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"widgets",[widgetError??"ساختار چیدمان و ابزارک‌ها معتبر نیست."]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_DASHBOARD_MANAGE",ct))return Results.Forbid();
+            string dashboardSensitivity;
             await using(var dash=new NpgsqlCommand("SELECT status,sensitivity FROM analytics_dashboards WHERE tenant_id=@t AND company_id=@c AND id=@id FOR UPDATE",c,tx)){
                 dash.Parameters.AddWithValue("t",tenant);dash.Parameters.AddWithValue("c",companyId);dash.Parameters.AddWithValue("id",dashboardId);
                 await using var reader=await dash.ExecuteReaderAsync(ct);
                 if(!await reader.ReadAsync(ct))return Results.NotFound();
-                var state=reader.GetString(0);var sensitivity=reader.GetString(1);await reader.CloseAsync();
+                var state=reader.GetString(0);dashboardSensitivity=reader.GetString(1);await reader.CloseAsync();
                 if(state=="ARCHIVED")return Results.Conflict(new{error="داشبورد بایگانی‌شده قابل ویرایش نیست."});
-                if(!await AnalyticsReportEndpoints.CanAccessSensitivity(c,tx,tenant,companyId,actor,sensitivity,ct))return Results.Forbid();
+                if(!await AnalyticsReportEndpoints.CanAccessSensitivity(c,tx,tenant,companyId,actor,dashboardSensitivity,ct))return Results.Forbid();
             }
             foreach(var widget in input.WidgetSpec.EnumerateArray()){
                 var kind=widget.GetProperty("type").GetString();var reference=Guid.Parse(widget.GetProperty("id").GetString()!);
@@ -74,6 +75,16 @@ public static class AnalyticsDashboardEndpoints
                     ? await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,reference,ct)
                     : await AnalyticsReportEndpoints.CanAccessKpi(c,tx,tenant,companyId,actor,reference,ct);
                 if(!accessible)return Results.Forbid();
+                string sourceSensitivity;
+                var sourceSensitivitySql=kind=="report"
+                    ? "SELECT sensitivity FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@id"
+                    : "SELECT d.sensitivity FROM analytics_kpi_definitions k JOIN analytics_report_definitions d ON d.tenant_id=k.tenant_id AND d.company_id=k.company_id AND d.id=k.report_id WHERE k.tenant_id=@t AND k.company_id=@c AND k.id=@id";
+                await using(var sourceSensitivityQuery=new NpgsqlCommand(sourceSensitivitySql,c,tx)){
+                    sourceSensitivityQuery.Parameters.AddWithValue("t",tenant);sourceSensitivityQuery.Parameters.AddWithValue("c",companyId);sourceSensitivityQuery.Parameters.AddWithValue("id",reference);
+                    sourceSensitivity=await sourceSensitivityQuery.ExecuteScalarAsync(ct) as string??"RESTRICTED";
+                }
+                if(SensitivityRank(sourceSensitivity)>SensitivityRank(dashboardSensitivity))
+                    return Results.ValidationProblem(new Dictionary<string,string[]>{{"sensitivity",["سطح محرمانگی داشبورد نمی‌تواند از محرمانگی منبع ابزارک پایین‌تر باشد."]}});
             }
             int version;
             await using(var next=new NpgsqlCommand("SELECT COALESCE(max(version_number),0)+1 FROM analytics_dashboard_versions WHERE tenant_id=@t AND company_id=@c AND dashboard_id=@id",c,tx)){
@@ -147,6 +158,8 @@ public static class AnalyticsDashboardEndpoints
             await tx.CommitAsync(ct);return Results.Ok(result);
         });
     }
+    private static int SensitivityRank(string value)=>value switch{"PUBLIC"=>0,"INTERNAL"=>1,"CONFIDENTIAL"=>2,"RESTRICTED"=>3,_=>4};
+
     private static bool ValidateWidgets(JsonElement widgets,out string? error){
         error=null;foreach(var widget in widgets.EnumerateArray()){
             if(widget.ValueKind!=JsonValueKind.Object||!widget.TryGetProperty("type",out var type)||type.ValueKind!=JsonValueKind.String||
