@@ -109,6 +109,8 @@ public static class AnalyticsReportEndpoints
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CATALOG_MANAGE",ct))return Results.Forbid();
             if(!await CanAccessReport(c,tx,tenant,companyId,actor,reportId,ct))return Results.Forbid();
+            if(input.QuerySpec.GetProperty("source").GetString()=="inventory_movements" &&
+               !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
             int version;
             await using(var report=new NpgsqlCommand("SELECT status,current_version FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
@@ -139,6 +141,16 @@ public static class AnalyticsReportEndpoints
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CATALOG_MANAGE",ct))return Results.Forbid();
             if(!await CanAccessReport(c,tx,tenant,companyId,actor,reportId,ct))return Results.Forbid();
+            await using(var source=new NpgsqlCommand("""
+                SELECT query_spec->>'source' FROM analytics_report_versions
+                 WHERE tenant_id=@t AND company_id=@c AND report_id=@r AND id=@v AND status='DRAFT'
+                """,c,tx)){
+                source.Parameters.AddWithValue("t",tenant);source.Parameters.AddWithValue("c",companyId);
+                source.Parameters.AddWithValue("r",reportId);source.Parameters.AddWithValue("v",versionId);
+                var sourceCode=await source.ExecuteScalarAsync(ct) as string;
+                if(sourceCode=="inventory_movements" &&
+                   !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
+            }
             await using(var report=new NpgsqlCommand("SELECT status FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
                 var state=await report.ExecuteScalarAsync(ct) as string;if(state is null)return Results.NotFound();
