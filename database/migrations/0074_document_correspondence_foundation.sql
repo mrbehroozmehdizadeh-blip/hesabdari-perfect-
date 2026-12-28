@@ -113,7 +113,7 @@ CREATE TABLE business_correspondence(
  CONSTRAINT ck_business_correspondence_recipient CHECK(length(btrim(recipient_name)) BETWEEN 1 AND 200),
  CONSTRAINT ck_business_correspondence_summary CHECK(length(summary)<=3000),
  CONSTRAINT ck_business_correspondence_dates CHECK(response_due_at IS NULL OR response_due_at>=received_or_sent_at),
- CONSTRAINT ck_business_correspondence_response CHECK((status='RESPONDED' AND responded_at IS NOT NULL) OR (status<>'RESPONDED' AND responded_at IS NULL))
+ CONSTRAINT ck_business_correspondence_response CHECK((status IN('RESPONDED','CLOSED') AND responded_at IS NOT NULL) OR (status NOT IN('RESPONDED','CLOSED') AND responded_at IS NULL))
 );
 CREATE INDEX ix_business_correspondence_inbox ON business_correspondence(tenant_id,company_id,direction,status,received_or_sent_at DESC);
 CREATE INDEX ix_business_correspondence_due ON business_correspondence(tenant_id,company_id,response_due_at) WHERE status IN('REGISTERED','ASSIGNED','IN_PROGRESS');
