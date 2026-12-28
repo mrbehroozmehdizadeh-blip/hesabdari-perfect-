@@ -171,10 +171,10 @@ CREATE TABLE service_work_order_history(
 CREATE INDEX ix_service_work_history_order ON service_work_order_history(tenant_id,company_id,work_order_id,changed_at DESC);
 
 CREATE OR REPLACE FUNCTION prevent_service_history_mutation()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $service_history$
 BEGIN
  RAISE EXCEPTION 'Service workflow history is append-only';
-END $;
+END $service_history$;
 CREATE TRIGGER trg_service_warranty_history_immutable BEFORE UPDATE OR DELETE ON service_warranty_claim_history
  FOR EACH ROW EXECUTE FUNCTION prevent_service_history_mutation();
 CREATE TRIGGER trg_service_work_history_immutable BEFORE UPDATE OR DELETE ON service_work_order_history
@@ -184,7 +184,7 @@ CREATE TRIGGER trg_service_work_parts_immutable BEFORE UPDATE OR DELETE ON servi
 CREATE TRIGGER trg_service_field_visits_immutable BEFORE UPDATE OR DELETE ON service_field_visits
  FOR EACH ROW EXECUTE FUNCTION prevent_service_history_mutation();
 
-DO $
+DO $service_rls$
 DECLARE t text;
 BEGIN
  FOREACH t IN ARRAY ARRAY['service_registered_assets','service_warranty_claims','service_repair_work_orders','service_work_order_tasks','service_work_order_parts','service_field_visits','service_warranty_claim_history','service_work_order_history'] LOOP
@@ -192,7 +192,7 @@ BEGIN
   EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
   EXECUTE format('CREATE POLICY %I ON %I USING(tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK(tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid)','tenant_isolation_'||t,t);
  END LOOP;
-END $$;
+END $service_rls$;
 GRANT SELECT,INSERT,UPDATE ON TABLE service_registered_assets,service_warranty_claims,service_repair_work_orders,service_work_order_tasks TO samaneh_runtime;
 GRANT SELECT,INSERT ON TABLE service_work_order_parts,service_field_visits,service_warranty_claim_history,service_work_order_history TO samaneh_runtime;
 COMMIT;
