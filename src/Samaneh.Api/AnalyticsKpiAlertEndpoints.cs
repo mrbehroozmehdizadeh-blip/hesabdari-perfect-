@@ -67,6 +67,7 @@ public static class AnalyticsKpiAlertEndpoints
             var canRestricted=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RESTRICTED_READ",ct);
             var canInventory=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct);
             var canPayroll=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"PAYROLL_READ",ct);
+            var canInvoices=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct);
             await using var cmd=new NpgsqlCommand("""
                 SELECT e.id,e.kpi_id,k.kpi_code,k.kpi_name,r.rule_code,e.observed_value,e.threshold_value,e.severity,e.status,e.triggered_at,
                        e.acknowledged_at,e.closed_at
@@ -80,12 +81,14 @@ public static class AnalyticsKpiAlertEndpoints
                         OR (d.sensitivity='RESTRICTED' AND @restricted))
                    AND (@inventory OR v.query_spec->>'source' IS DISTINCT FROM 'inventory_movements')
                    AND (@payroll OR v.query_spec->>'source' IS DISTINCT FROM 'payroll_summary')
+                   AND (@invoices OR v.query_spec->>'source' IS DISTINCT FROM 'invoice_aging')
                  ORDER BY e.triggered_at DESC LIMIT 500
                 """,c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.Add("status",NpgsqlTypes.NpgsqlDbType.Varchar).Value=(object?)state??DBNull.Value;
             cmd.Parameters.AddWithValue("confidential",canConfidential);cmd.Parameters.AddWithValue("restricted",canRestricted);
             cmd.Parameters.AddWithValue("inventory",canInventory);
             cmd.Parameters.AddWithValue("payroll",canPayroll);
+            cmd.Parameters.AddWithValue("invoices",canInvoices);
             var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
                 while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),kpiId=r.GetGuid(1),kpiCode=r.GetString(2),kpiName=r.GetString(3),
                     ruleCode=r.GetString(4),observedValue=r.GetDecimal(5),thresholdValue=r.GetDecimal(6),severity=r.GetString(7),status=r.GetString(8),
