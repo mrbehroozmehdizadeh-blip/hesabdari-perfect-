@@ -25,16 +25,22 @@ public static class AnalyticsReportEndpoints
             await using var c = await ds.OpenConnectionAsync(ct); await using var tx = await c.BeginTransactionAsync(ct);
             await SetTenant(c, tx, tenant, ct);
             if (!await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "REPORT_CATALOG_READ", ct)) return Results.Forbid();
+            var canConfidential = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "REPORT_CONFIDENTIAL_READ", ct);
+            var canRestricted = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "REPORT_RESTRICTED_READ", ct);
             await using var cmd = new NpgsqlCommand("""
                 SELECT id,report_code,report_name,description,category,sensitivity,status,current_version,owner_user_id,created_at,updated_at
                   FROM analytics_report_definitions
                  WHERE tenant_id=@t AND company_id=@c
                    AND (@category IS NULL OR category=@category) AND (@status IS NULL OR status=@status)
+                   AND (sensitivity IN ('PUBLIC','INTERNAL') OR (sensitivity='CONFIDENTIAL' AND @canConfidential)
+                        OR (sensitivity='RESTRICTED' AND @canRestricted))
                  ORDER BY category,report_code LIMIT 500
                 """, c, tx);
             cmd.Parameters.AddWithValue("t", tenant); cmd.Parameters.AddWithValue("c", companyId);
             cmd.Parameters.AddWithValue("category", (object?)cat ?? DBNull.Value);
             cmd.Parameters.AddWithValue("status", (object?)state ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("canConfidential", canConfidential);
+            cmd.Parameters.AddWithValue("canRestricted", canRestricted);
             var rows = new List<object>();
             await using (var r = await cmd.ExecuteReaderAsync(ct))
                 while (await r.ReadAsync(ct)) rows.Add(new { id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
@@ -73,6 +79,7 @@ public static class AnalyticsReportEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CATALOG_READ",ct))return Results.Forbid();
+            if(!await CanAccessReport(c,tx,tenant,companyId,actor,reportId,ct))return Results.Forbid();
             await using var cmd=new NpgsqlCommand("""
                 SELECT id,version_number,status,query_spec,parameter_schema,output_schema,created_by,created_at,published_by,published_at
                   FROM analytics_report_versions WHERE tenant_id=@t AND company_id=@c AND report_id=@r
@@ -95,6 +102,7 @@ public static class AnalyticsReportEndpoints
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"schema",[schemaError!]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CATALOG_MANAGE",ct))return Results.Forbid();
+            if(!await CanAccessReport(c,tx,tenant,companyId,actor,reportId,ct))return Results.Forbid();
             int version;
             await using(var report=new NpgsqlCommand("SELECT status,current_version FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
@@ -124,6 +132,7 @@ public static class AnalyticsReportEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CATALOG_MANAGE",ct))return Results.Forbid();
+            if(!await CanAccessReport(c,tx,tenant,companyId,actor,reportId,ct))return Results.Forbid();
             await using(var report=new NpgsqlCommand("SELECT status FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
                 var state=await report.ExecuteScalarAsync(ct) as string;if(state is null)return Results.NotFound();
@@ -159,7 +168,7 @@ public static class AnalyticsReportEndpoints
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
             Guid versionId; string parameterSchemaJson; string querySpecJson;
             await using(var report=new NpgsqlCommand("""
-                SELECT v.id,v.parameter_schema::text,v.query_spec::text FROM analytics_report_definitions d
+                SELECT v.id,v.parameter_schema::text,v.query_spec::text,d.sensitivity FROM analytics_report_definitions d
                 JOIN analytics_report_versions v ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id
                   AND v.report_id=d.id AND v.version_number=d.current_version AND v.status='PUBLISHED'
                  WHERE d.tenant_id=@t AND d.company_id=@c AND d.id=@r AND d.status='ACTIVE'
@@ -168,6 +177,8 @@ public static class AnalyticsReportEndpoints
                 await using var rr=await report.ExecuteReaderAsync(ct);
                 if(!await rr.ReadAsync(ct))return Results.Conflict(new{error="گزارش نسخه منتشرشده و فعال ندارد."});
                 versionId=rr.GetGuid(0);parameterSchemaJson=rr.GetString(1);querySpecJson=rr.GetString(2);
+                var sensitivity=rr.GetString(3);
+                if(!await CanAccessSensitivity(c,tx,tenant,companyId,actor,sensitivity,ct))return Results.Forbid();
             }
             using(var schema=JsonDocument.Parse(parameterSchemaJson)){
                 if(!ValidateRunParameters(schema.RootElement,input.Parameters,out var parameterError))
@@ -261,6 +272,7 @@ public static class AnalyticsReportEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
+            if(!await CanAccessRun(c,tx,tenant,companyId,actor,runId,ct))return Results.Forbid();
             await using var cmd=new NpgsqlCommand("""
                 SELECT r.result_json::text FROM analytics_report_run_results r
                 JOIN analytics_report_runs x ON x.tenant_id=r.tenant_id AND x.company_id=r.company_id AND x.id=r.run_id
@@ -277,6 +289,7 @@ public static class AnalyticsReportEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
+            if(!await CanAccessRun(c,tx,tenant,companyId,actor,runId,ct))return Results.Forbid();
             await using var cmd=new NpgsqlCommand("""
                 SELECT id,report_id,report_version_id,requested_by,status,parameters,requested_at,started_at,finished_at,result_storage_key,result_row_count,error_code
                  FROM analytics_report_runs WHERE tenant_id=@t AND company_id=@c AND id=@id
@@ -294,6 +307,7 @@ public static class AnalyticsReportEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
+            if(!await CanAccessRun(c,tx,tenant,companyId,actor,runId,ct))return Results.Forbid();
             await using var cmd=new NpgsqlCommand("SELECT result_json::text FROM analytics_report_run_results WHERE tenant_id=@t AND company_id=@c AND run_id=@id",c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",runId);
             var json=await cmd.ExecuteScalarAsync(ct) as string;await tx.CommitAsync(ct);if(json is null)return Results.NotFound();
@@ -305,6 +319,7 @@ public static class AnalyticsReportEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
+            if(!await CanAccessRun(c,tx,tenant,companyId,actor,runId,ct))return Results.Forbid();
             await using var cmd=new NpgsqlCommand("SELECT result_json::text FROM analytics_report_run_results WHERE tenant_id=@t AND company_id=@c AND run_id=@id",c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",runId);
             var json=await cmd.ExecuteScalarAsync(ct) as string;await tx.CommitAsync(ct);if(json is null)return Results.NotFound();
@@ -317,6 +332,30 @@ public static class AnalyticsReportEndpoints
         });
     }
 
+
+    private static async Task<bool> CanAccessRun(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid runId,CancellationToken ct)
+    {
+        await using var cmd=new NpgsqlCommand("SELECT report_id FROM analytics_report_runs WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx);
+        cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",runId);
+        var value=await cmd.ExecuteScalarAsync(ct);
+        return value is Guid reportId && await CanAccessReport(c,tx,tenant,company,actor,reportId,ct);
+    }
+    private static async Task<bool> CanAccessReport(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid reportId,CancellationToken ct)
+    {
+        await using var cmd=new NpgsqlCommand("SELECT sensitivity FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx);
+        cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",reportId);
+        var sensitivity=await cmd.ExecuteScalarAsync(ct) as string;
+        return sensitivity is not null && await CanAccessSensitivity(c,tx,tenant,company,actor,sensitivity,ct);
+    }
+    private static async Task<bool> CanAccessSensitivity(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,string sensitivity,CancellationToken ct)
+    {
+        if(sensitivity is "PUBLIC" or "INTERNAL")return true;
+        if(sensitivity=="CONFIDENTIAL")
+            return await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"REPORT_CONFIDENTIAL_READ",ct);
+        if(sensitivity=="RESTRICTED")
+            return await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"REPORT_RESTRICTED_READ",ct);
+        return false;
+    }
     private static bool ValidateAllowlistedSpec(JsonElement spec,out string? error)
     {
         error=null;
