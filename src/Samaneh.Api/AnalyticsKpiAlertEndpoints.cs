@@ -40,7 +40,7 @@ public static class AnalyticsKpiAlertEndpoints
             Guid sourceReportId;
             await using(var kpi=new NpgsqlCommand("SELECT report_id FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@k AND status='ACTIVE'",c,tx)){
                 kpi.Parameters.AddWithValue("t",tenant);kpi.Parameters.AddWithValue("c",companyId);kpi.Parameters.AddWithValue("k",kpiId);
-                var value=await kpi.ExecuteScalarAsync(ct);if(value is not Guid id)return Results.NotFound();sourceReportId=id;
+                var value=await kpi.ExecuteScalarAsync(ct);if(value is not Guid reportIdValue)return Results.NotFound();sourceReportId=reportIdValue;
             }
             if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,sourceReportId,ct))return Results.Forbid();
             var id=Guid.NewGuid();
