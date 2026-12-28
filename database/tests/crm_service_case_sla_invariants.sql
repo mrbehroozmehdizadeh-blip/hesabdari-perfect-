@@ -5,7 +5,7 @@ DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid();
  partner uuid:=gen_random_uuid(); v_case_id uuid:=gen_random_uuid(); policy_id uuid;
  response_minutes integer; v_resolution_minutes integer; opened timestamptz:=now();
- response_due timestamptz; resolution_due timestamptz; other_tenant uuid:=gen_random_uuid();
+ response_due timestamptz; resolution_due timestamptz;
 BEGIN
  INSERT INTO tenants(id,tenant_code,display_name) VALUES(t,'CS-'||replace(t::text,'-',''),'CRM service test');
  PERFORM set_config('app.tenant_id',t::text,true);
@@ -32,9 +32,18 @@ BEGIN
  IF (SELECT count(*) FROM crm_service_case_history WHERE tenant_id=t AND company_id=c AND case_id=v_case_id)<>2 THEN
   RAISE EXCEPTION 'Service case status history was not persisted';
  END IF;
- PERFORM set_config('app.tenant_id',other_tenant::text,true);
- IF EXISTS(SELECT 1 FROM crm_service_cases WHERE tenant_id=t) OR EXISTS(SELECT 1 FROM crm_service_case_history WHERE tenant_id=t) THEN
+ PERFORM set_config('app.test_crm_service_tenant',t::text,true);
+END $$;
+
+-- The owner seeds the fixture; the actual isolation assertion runs as the restricted runtime role.
+SET LOCAL ROLE samaneh_runtime;
+SELECT set_config('app.tenant_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',true);
+DO $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM crm_service_cases WHERE tenant_id=current_setting('app.test_crm_service_tenant')::uuid)
+    OR EXISTS(SELECT 1 FROM crm_service_case_history WHERE tenant_id=current_setting('app.test_crm_service_tenant')::uuid) THEN
   RAISE EXCEPTION 'Service case tenant isolation leaked another tenant data';
  END IF;
 END $$;
+RESET ROLE;
 ROLLBACK;
