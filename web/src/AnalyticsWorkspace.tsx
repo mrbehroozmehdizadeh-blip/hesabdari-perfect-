@@ -7,6 +7,7 @@ type ReportRun = { id:string; reportId:string; versionId:string; status:string; 
 type Kpi = { id:string; code:string; name:string; measure:string; unit:string; target:number|null; status:string };
 type Dashboard = { id:string; code:string; name:string; status:string; currentVersion:number };
 type Snapshot = { id:string; periodStart:string; periodEnd:string; value:number; target:number|null };
+type DashboardView = { version:number; widgets:Array<{type:string;id:string;title?:string}> };
 
 export default function AnalyticsWorkspace(){
  const {accessToken}=useAuth();
@@ -33,6 +34,8 @@ export default function AnalyticsWorkspace(){
  const [dashboardCode,setDashboardCode]=useState("FINANCE_OVERVIEW");
  const [dashboardName,setDashboardName]=useState("داشبورد مالی");
  const [selectedDashboard,setSelectedDashboard]=useState("");
+ const [dashboardView,setDashboardView]=useState<DashboardView|null>(null);
+ const [dashboardResult,setDashboardResult]=useState<Record<string,unknown>[]|null>(null);
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
@@ -148,6 +151,20 @@ export default function AnalyticsWorkspace(){
    setNotice("داشبورد منتشر شد؛ نسخه "+current.version+" با "+current.widgets.length+" ابزارک.");
   });
  }
+ async function renderDashboard(){
+  if(!selectedDashboard)return;
+  await action(async()=>{
+   const current=await api<DashboardView>(base+"/dashboards/"+selectedDashboard+"/current");
+   setDashboardView(current);setDashboardResult(null);
+   const reportWidget=current.widgets.find(w=>w.type==="report");
+   if(reportWidget){
+    const execution=await api<ReportRun>(base+"/reports/"+reportWidget.id+"/runs",{method:"POST",body:JSON.stringify({parameters:{asOfDate}})});
+    if(execution.status!=="SUCCEEDED")throw new Error("اجرای ابزارک گزارش داشبورد موفق نبود.");
+    setDashboardResult(await api<Record<string,unknown>[]>(base+"/reports/runs/"+execution.id+"/result"));
+   }
+   setNotice("داشبورد نسخه "+current.version+" بارگذاری شد.");
+  });
+ }
  return <section className="panel account-panel analytics-workspace">
   <div className="panel-head"><div><h3>گزارش‌گیری، هوش تجاری و تحلیل مدیریتی</h3><p>کاتالوگ گزارش، نسخه‌بندی، اجرای کنترل‌شده دفتر کل، شاخص‌های کلیدی و داشبوردهای نسخه‌دار.</p></div><span className="tag">متصل به API</span></div>
   <div className="analytics-toolbar"><label>شناسه شرکت<input value={companyId} onChange={e=>{setCompanyId(e.target.value);setReports([]);setVersions([]);setKpis([]);setDashboards([]);setRun(null);setResult(null);}} placeholder="UUID شرکت" dir="ltr"/></label><button className="primary-button" disabled={!configured||busy} onClick={loadAll}>دریافت اطلاعات تحلیلی</button></div>
@@ -181,7 +198,9 @@ export default function AnalyticsWorkspace(){
     <button className="secondary-button" disabled={!configured||busy} onClick={createDashboard}>ایجاد داشبورد</button>
     <label>داشبورد<select value={selectedDashboard} onChange={e=>setSelectedDashboard(e.target.value)}><option value="">انتخاب داشبورد</option>{dashboards.map(d=><option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}</select></label>
     <p className="account-footnote">نسخه نخست، گزارش انتخاب‌شده در بخش اول را به‌عنوان ابزارک داشبورد ثبت می‌کند. انتشار نسخه، ساختار و ارجاع ابزارک را تثبیت می‌کند.</p>
-    <button className="primary-button" disabled={!selectedDashboard||!selectedReport||busy} onClick={publishDashboard}>ساخت و انتشار نسخه داشبورد</button>
+    <div className="analytics-actions"><button className="primary-button" disabled={!selectedDashboard||!selectedReport||busy} onClick={publishDashboard}>ساخت و انتشار نسخه داشبورد</button><button className="secondary-button" disabled={!selectedDashboard||busy} onClick={renderDashboard}>نمایش داشبورد منتشرشده</button></div>
+    {dashboardView&&<p className="account-footnote">نسخه منتشرشده: {dashboardView.version} · تعداد ابزارک‌ها: {dashboardView.widgets.length}</p>}
+    {dashboardResult&&<div className="table-wrap"><table className="ledger-table"><thead><tr>{Object.keys(dashboardResult[0]??{}).map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{dashboardResult.slice(0,100).map((row,i)=><tr key={i}>{Object.keys(dashboardResult[0]??{}).map(k=><td key={k}>{String(row[k]??"—")}</td>)}</tr>)}</tbody></table></div>}
    </article>
   </div>
   <p className="account-security-note">منبع فعال این نسخه فقط دفتر کل است؛ اجرای SQL دلخواه پذیرفته نمی‌شود. نتیجه هر اجرا به شرکت و مستأجر محدود است، حداکثر ۱۰۰۰ ردیف دارد و محدودیت زمانی پایگاه داده اعمال می‌شود.</p>
