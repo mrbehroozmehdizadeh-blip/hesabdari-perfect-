@@ -12,8 +12,17 @@ public static class AnalyticsDashboardEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_DASHBOARD_READ",ct))return Results.Forbid();
-            await using var cmd=new NpgsqlCommand("SELECT id,dashboard_code,dashboard_name,description,sensitivity,status,current_version,owner_user_id FROM analytics_dashboards WHERE tenant_id=@t AND company_id=@c ORDER BY dashboard_code",c,tx);
+            var canConfidential=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CONFIDENTIAL_READ",ct);
+            var canRestricted=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RESTRICTED_READ",ct);
+            await using var cmd=new NpgsqlCommand("""
+                SELECT id,dashboard_code,dashboard_name,description,sensitivity,status,current_version,owner_user_id
+                  FROM analytics_dashboards WHERE tenant_id=@t AND company_id=@c
+                   AND (sensitivity IN ('PUBLIC','INTERNAL') OR (sensitivity='CONFIDENTIAL' AND @confidential)
+                        OR (sensitivity='RESTRICTED' AND @restricted))
+                 ORDER BY dashboard_code
+                """,c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);
+            cmd.Parameters.AddWithValue("confidential",canConfidential);cmd.Parameters.AddWithValue("restricted",canRestricted);
             var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
                 while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
                     sensitivity=r.GetString(4),status=r.GetString(5),currentVersion=r.GetInt32(6),ownerUserId=r.GetGuid(7)});
@@ -47,10 +56,13 @@ public static class AnalyticsDashboardEndpoints
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"widgets",[widgetError??"ساختار چیدمان و ابزارک‌ها معتبر نیست."]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_DASHBOARD_MANAGE",ct))return Results.Forbid();
-            await using(var dash=new NpgsqlCommand("SELECT status FROM analytics_dashboards WHERE tenant_id=@t AND company_id=@c AND id=@id FOR UPDATE",c,tx)){
+            await using(var dash=new NpgsqlCommand("SELECT status,sensitivity FROM analytics_dashboards WHERE tenant_id=@t AND company_id=@c AND id=@id FOR UPDATE",c,tx)){
                 dash.Parameters.AddWithValue("t",tenant);dash.Parameters.AddWithValue("c",companyId);dash.Parameters.AddWithValue("id",dashboardId);
-                var state=await dash.ExecuteScalarAsync(ct) as string;if(state is null)return Results.NotFound();
+                await using var reader=await dash.ExecuteReaderAsync(ct);
+                if(!await reader.ReadAsync(ct))return Results.NotFound();
+                var state=reader.GetString(0);var sensitivity=reader.GetString(1);await reader.CloseAsync();
                 if(state=="ARCHIVED")return Results.Conflict(new{error="داشبورد بایگانی‌شده قابل ویرایش نیست."});
+                if(!await AnalyticsReportEndpoints.CanAccessSensitivity(c,tx,tenant,companyId,actor,sensitivity,ct))return Results.Forbid();
             }
             foreach(var widget in input.WidgetSpec.EnumerateArray()){
                 var kind=widget.GetProperty("type").GetString();var reference=Guid.Parse(widget.GetProperty("id").GetString()!);
@@ -85,10 +97,13 @@ public static class AnalyticsDashboardEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_DASHBOARD_MANAGE",ct))return Results.Forbid();
-            await using(var dash=new NpgsqlCommand("SELECT status FROM analytics_dashboards WHERE tenant_id=@t AND company_id=@c AND id=@id FOR UPDATE",c,tx)){
+            await using(var dash=new NpgsqlCommand("SELECT status,sensitivity FROM analytics_dashboards WHERE tenant_id=@t AND company_id=@c AND id=@id FOR UPDATE",c,tx)){
                 dash.Parameters.AddWithValue("t",tenant);dash.Parameters.AddWithValue("c",companyId);dash.Parameters.AddWithValue("id",dashboardId);
-                var state=await dash.ExecuteScalarAsync(ct) as string;if(state is null)return Results.NotFound();
+                await using var reader=await dash.ExecuteReaderAsync(ct);
+                if(!await reader.ReadAsync(ct))return Results.NotFound();
+                var state=reader.GetString(0);var sensitivity=reader.GetString(1);await reader.CloseAsync();
                 if(state=="ARCHIVED")return Results.Conflict(new{error="داشبورد بایگانی‌شده قابل انتشار نیست."});
+                if(!await AnalyticsReportEndpoints.CanAccessSensitivity(c,tx,tenant,companyId,actor,sensitivity,ct))return Results.Forbid();
             }
             int version;
             await using(var publish=new NpgsqlCommand("UPDATE analytics_dashboard_versions SET status='PUBLISHED',published_by=@actor,published_at=now() WHERE tenant_id=@t AND company_id=@c AND dashboard_id=@d AND id=@v AND status='DRAFT' RETURNING version_number",c,tx)){
@@ -107,7 +122,7 @@ public static class AnalyticsDashboardEndpoints
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_DASHBOARD_READ",ct))return Results.Forbid();
             await using var cmd=new NpgsqlCommand("""
-                SELECT v.id,v.version_number,v.layout_spec::text,v.widget_spec::text
+                SELECT v.id,v.version_number,v.layout_spec::text,v.widget_spec::text,d.sensitivity
                  FROM analytics_dashboards d JOIN analytics_dashboard_versions v
                   ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.dashboard_id=d.id
                   AND v.version_number=d.current_version AND v.status='PUBLISHED'
@@ -117,8 +132,10 @@ public static class AnalyticsDashboardEndpoints
             await using var r=await cmd.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();
             var layout=JsonDocument.Parse(r.GetString(2)).RootElement.Clone();
             var widgets=JsonDocument.Parse(r.GetString(3)).RootElement.Clone();
+            var dashboardSensitivity=r.GetString(4);
             var result=new{id=r.GetGuid(0),version=r.GetInt32(1),layout,widgets};
             await r.CloseAsync();
+            if(!await AnalyticsReportEndpoints.CanAccessSensitivity(c,tx,tenant,companyId,actor,dashboardSensitivity,ct))return Results.Forbid();
             foreach(var widget in widgets.EnumerateArray()){
                 var kind=widget.GetProperty("type").GetString();
                 var reference=Guid.Parse(widget.GetProperty("id").GetString()!);
