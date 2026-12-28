@@ -88,9 +88,8 @@ public static class AnalyticsReportEndpoints
         {
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             if(!ValidateAllowlistedSpec(input.QuerySpec,out var validationError))return Results.ValidationProblem(new Dictionary<string,string[]>{{"querySpec",[validationError!]}});
-            if(input.ParameterSchema.ValueKind!=JsonValueKind.Object||input.OutputSchema.ValueKind!=JsonValueKind.Object||
-               JsonSerializer.Serialize(input.ParameterSchema).Length>8000||JsonSerializer.Serialize(input.OutputSchema).Length>8000)
-                return Results.BadRequest(new{error="ساختار پارامتر و خروجی باید شیء JSON معتبر و محدود باشد."});
+            if(!ValidateSchemas(input.ParameterSchema,input.OutputSchema,out var schemaError))
+                return Results.ValidationProblem(new Dictionary<string,string[]>{{"schema",[schemaError!]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CATALOG_MANAGE",ct))return Results.Forbid();
             int version;
@@ -155,9 +154,9 @@ public static class AnalyticsReportEndpoints
                 return Results.BadRequest(new{error="پارامترهای اجرا باید یک شیء JSON معتبر با اندازه محدود باشند."});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
-            Guid versionId; string parameterSchemaJson;
+            Guid versionId; string parameterSchemaJson; string querySpecJson;
             await using(var report=new NpgsqlCommand("""
-                SELECT v.id,v.parameter_schema::text FROM analytics_report_definitions d
+                SELECT v.id,v.parameter_schema::text,v.query_spec::text FROM analytics_report_definitions d
                 JOIN analytics_report_versions v ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id
                   AND v.report_id=d.id AND v.version_number=d.current_version AND v.status='PUBLISHED'
                  WHERE d.tenant_id=@t AND d.company_id=@c AND d.id=@r AND d.status='ACTIVE'
@@ -165,12 +164,18 @@ public static class AnalyticsReportEndpoints
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
                 await using var rr=await report.ExecuteReaderAsync(ct);
                 if(!await rr.ReadAsync(ct))return Results.Conflict(new{error="گزارش نسخه منتشرشده و فعال ندارد."});
-                versionId=rr.GetGuid(0);parameterSchemaJson=rr.GetString(1);
+                versionId=rr.GetGuid(0);parameterSchemaJson=rr.GetString(1);querySpecJson=rr.GetString(2);
             }
             using(var schema=JsonDocument.Parse(parameterSchemaJson)){
                 if(!ValidateRunParameters(schema.RootElement,input.Parameters,out var parameterError))
                     return Results.ValidationProblem(new Dictionary<string,string[]>{{"parameters",[parameterError!]}});
             }
+            using var querySpec=JsonDocument.Parse(querySpecJson);
+            var dimensions=querySpec.RootElement.GetProperty("dimensions");
+            var measures=querySpec.RootElement.GetProperty("measures");
+            var includeAccount=dimensions.EnumerateArray().Any(x=>x.GetString()=="account");
+            var requestedMeasures=measures.EnumerateArray().Select(x=>x.GetString()!).ToHashSet(StringComparer.Ordinal);
+            var asOfDate=DateOnly.ParseExact(input.Parameters.GetProperty("asOfDate").GetString()!,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
             var id=Guid.NewGuid();
             await using(var cmd=new NpgsqlCommand("""
                 INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters)
@@ -180,8 +185,70 @@ public static class AnalyticsReportEndpoints
                 cmd.Parameters.AddWithValue("r",reportId);cmd.Parameters.AddWithValue("version",versionId);cmd.Parameters.AddWithValue("actor",actor);
                 cmd.Parameters.AddWithValue("parameters",input.Parameters.GetRawText());await cmd.ExecuteNonQueryAsync(ct);
             }
-            await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_REPORT_RUN_REQUESTED","ANALYTICS_REPORT_RUN",id,new{reportId,versionId},ct);
-            await tx.CommitAsync(ct);return Results.Accepted($"/api/companies/{companyId}/analytics/reports/runs/{id}",new{id,reportId,versionId,status="QUEUED"});
+            await using(var start=new NpgsqlCommand("UPDATE analytics_report_runs SET status='RUNNING',started_at=now() WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx)){
+                start.Parameters.AddWithValue("t",tenant);start.Parameters.AddWithValue("c",companyId);start.Parameters.AddWithValue("id",id);await start.ExecuteNonQueryAsync(ct);
+            }
+            await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_REPORT_RUN_STARTED","ANALYTICS_REPORT_RUN",id,new{reportId,versionId},ct);
+            await using(var timeout=new NpgsqlCommand("SET LOCAL statement_timeout='15000'",c,tx))await timeout.ExecuteNonQueryAsync(ct);
+            await using(var savepoint=new NpgsqlCommand("SAVEPOINT analytics_report_execution",c,tx))await savepoint.ExecuteNonQueryAsync(ct);
+            var rows=new List<Dictionary<string,object?>>();
+            try{
+                var sql=includeAccount?"""
+                    SELECT a.account_code,a.account_name,COALESCE(sum(gl.debit_amount),0),COALESCE(sum(gl.credit_amount),0),
+                           COALESCE(sum(gl.debit_amount-gl.credit_amount),0)
+                      FROM general_ledger_lines gl
+                      JOIN accounts a ON a.tenant_id=gl.tenant_id AND a.company_id=gl.company_id AND a.id=gl.account_id
+                     WHERE gl.tenant_id=@t AND gl.company_id=@c AND gl.entry_date<=@asOfDate
+                     GROUP BY a.account_code,a.account_name ORDER BY a.account_code LIMIT 1001
+                    """:"""
+                    SELECT COALESCE(sum(gl.debit_amount),0),COALESCE(sum(gl.credit_amount),0),
+                           COALESCE(sum(gl.debit_amount-gl.credit_amount),0)
+                      FROM general_ledger_lines gl
+                     WHERE gl.tenant_id=@t AND gl.company_id=@c AND gl.entry_date<=@asOfDate LIMIT 1001
+                    """;
+                await using var query=new NpgsqlCommand(sql,c,tx){CommandTimeout=20};
+                query.Parameters.AddWithValue("t",tenant);query.Parameters.AddWithValue("c",companyId);query.Parameters.AddWithValue("asOfDate",asOfDate);
+                await using var reader=await query.ExecuteReaderAsync(ct);
+                while(await reader.ReadAsync(ct)){
+                    if(rows.Count>=1000)throw new InvalidOperationException("REPORT_ROW_LIMIT");
+                    var debit=reader.GetDecimal(includeAccount?2:0);var credit=reader.GetDecimal(includeAccount?3:1);var net=reader.GetDecimal(includeAccount?4:2);
+                    var row=new Dictionary<string,object?>();
+                    if(includeAccount){row["accountCode"]=reader.GetString(0);row["accountName"]=reader.GetString(1);}
+                    if(requestedMeasures.Contains("debit"))row["debit"]=debit;
+                    if(requestedMeasures.Contains("credit"))row["credit"]=credit;
+                    if(requestedMeasures.Contains("net"))row["net"]=net;
+                    rows.Add(row);
+                }
+                await reader.CloseAsync();
+                await using var store=new NpgsqlCommand("""
+                    INSERT INTO analytics_report_run_results(tenant_id,company_id,run_id,result_json)
+                    VALUES(@t,@c,@id,@result::jsonb)
+                    """,c,tx);
+                store.Parameters.AddWithValue("t",tenant);store.Parameters.AddWithValue("c",companyId);store.Parameters.AddWithValue("id",id);
+                store.Parameters.AddWithValue("result",JsonSerializer.Serialize(rows));await store.ExecuteNonQueryAsync(ct);
+                await using var complete=new NpgsqlCommand("""
+                    UPDATE analytics_report_runs SET status='SUCCEEDED',finished_at=now(),
+                      result_storage_key=@key,result_row_count=@count
+                     WHERE tenant_id=@t AND company_id=@c AND id=@id
+                    """,c,tx);
+                complete.Parameters.AddWithValue("key","db://analytics_report_run_results/"+id);complete.Parameters.AddWithValue("count",rows.Count);
+                complete.Parameters.AddWithValue("t",tenant);complete.Parameters.AddWithValue("c",companyId);complete.Parameters.AddWithValue("id",id);
+                await complete.ExecuteNonQueryAsync(ct);
+            }catch(Exception ex) when(ex is NpgsqlException || ex is InvalidOperationException){
+                await using(var rollback=new NpgsqlCommand("ROLLBACK TO SAVEPOINT analytics_report_execution",c,tx))await rollback.ExecuteNonQueryAsync(ct);
+                var error=ex is InvalidOperationException&&ex.Message=="REPORT_ROW_LIMIT"?"REPORT_ROW_LIMIT":"REPORT_QUERY_FAILED";
+                await using var fail=new NpgsqlCommand("""
+                    UPDATE analytics_report_runs SET status='FAILED',finished_at=now(),error_code=@error
+                     WHERE tenant_id=@t AND company_id=@c AND id=@id
+                    """,c,tx);
+                fail.Parameters.AddWithValue("error",error);fail.Parameters.AddWithValue("t",tenant);fail.Parameters.AddWithValue("c",companyId);fail.Parameters.AddWithValue("id",id);
+                await fail.ExecuteNonQueryAsync(ct);
+            }
+            await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_REPORT_RUN_FINISHED","ANALYTICS_REPORT_RUN",id,new{reportId,versionId,rowCount=rows.Count},ct);
+            await tx.CommitAsync(ct);
+            var status=rows.Count>0||await RunSucceeded(ds,tenant,companyId,id,ct)?"SUCCEEDED":"FAILED";
+            return Results.Ok(new{id,reportId,versionId,status,rowCount=status=="SUCCEEDED"?rows.Count:(int?)null,
+                resultUrl=status=="SUCCEEDED"?$"/api/companies/{companyId}/analytics/reports/runs/{id}/result":null});
         });
 
         group.MapGet("/runs/{runId:guid}", async Task<IResult> (Guid companyId, Guid runId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
