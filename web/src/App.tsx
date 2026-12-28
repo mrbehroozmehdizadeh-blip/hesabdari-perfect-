@@ -23,6 +23,7 @@ import ProductionQualityMaintenanceWorkspace from "./ProductionQualityMaintenanc
 import PayrollWorkspace from "./PayrollWorkspace";
 import HrDevelopmentWorkspace from "./HrDevelopmentWorkspace";
 import MembershipWorkspace from "./MembershipWorkspace";
+import AnalyticsWorkspace from "./AnalyticsWorkspace";
 
 type ModuleKey = "overview" | "accounts" | "journals" | "ledger" | "treasury" | "inventory" | "production" | "reports" | "audit" | "yearEnd" | "approvals" | "bank" | "bankRules" | "cashPosition" | "cashFlow" | "treasuryAllocations" | "partnersTreasury" | "invoices" | "sourceJournals" | "fixedAssets" | "budgets" | "costAccounting" | "production" | "payroll" | "hrDevelopment" | "memberships";
 const modules: { key: ModuleKey; label: string; icon: string; status: string }[] = [
@@ -127,7 +128,8 @@ export default function App() {
       {hasWorkspaceAccess && active === "payroll" && <PayrollWorkspace />}
       {hasWorkspaceAccess && active === "hrDevelopment" && <HrDevelopmentWorkspace />}
       {hasWorkspaceAccess && active === "memberships" && <MembershipWorkspace />}
-      {hasWorkspaceAccess && active !== "overview" && active !== "accounts" && active !== "journals" && active !== "approvals" && active !== "ledger" && active !== "bank" && active !== "bankRules" && active !== "cashPosition" && active !== "cashFlow" && active !== "treasuryAllocations" && active !== "partnersTreasury" && active !== "invoices" && active !== "sourceJournals" && active !== "inventory" && active !== "fixedAssets" && active !== "budgets" && active !== "costAccounting" && active !== "production" && active !== "payroll" && active !== "hrDevelopment" && active !== "memberships" && <section className="panel coming"><div className="coming-icon">{selected.icon}</div><h2>ماژول {selected.label}</h2><span className="tag">در دست توسعه</span><p>ساختار این بخش در نقشه راه سامانه قرار دارد. تا زمان تکمیل منطق کسب‌وکار، API، کنترل دسترسی و آزمون‌ها، عملیات واقعی در این قسمت فعال نیست.</p><button onClick={()=>setActive("overview")}>بازگشت به داشبورد</button></section>}
+      {hasWorkspaceAccess && active === "reports" && <AnalyticsWorkspace />}
+      {hasWorkspaceAccess && active !== "overview" && active !== "accounts" && active !== "journals" && active !== "approvals" && active !== "ledger" && active !== "bank" && active !== "bankRules" && active !== "cashPosition" && active !== "cashFlow" && active !== "treasuryAllocations" && active !== "partnersTreasury" && active !== "invoices" && active !== "sourceJournals" && active !== "inventory" && active !== "fixedAssets" && active !== "budgets" && active !== "costAccounting" && active !== "production" && active !== "payroll" && active !== "hrDevelopment" && active !== "memberships" && active !== "reports" && <section className="panel coming"><div className="coming-icon">{selected.icon}</div><h2>ماژول {selected.label}</h2><span className="tag">در دست توسعه</span><p>ساختار این بخش در نقشه راه سامانه قرار دارد. تا زمان تکمیل منطق کسب‌وکار، API، کنترل دسترسی و آزمون‌ها، عملیات واقعی در این قسمت فعال نیست.</p><button onClick={()=>setActive("overview")}>بازگشت به داشبورد</button></section>}
       <footer className="footer"><span>سامانه مالی و جامع هوشمند</span><span>{window.location.hostname.endsWith("github.io") ? "پیش‌نمایش ایستا · GitHub Pages" : "اجرای محلی Docker · کدینگ متصل به API"}</span></footer>
     </main>
   </div>;
