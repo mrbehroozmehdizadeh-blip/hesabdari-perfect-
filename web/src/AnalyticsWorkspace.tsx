@@ -9,6 +9,7 @@ type Dashboard = { id:string; code:string; name:string; status:string; currentVe
 type Snapshot = { id:string; periodStart:string; periodEnd:string; value:number; target:number|null };
 type DashboardView = { version:number; widgets:Array<{type:string;id:string;title?:string}> };
 type TrendRow = { periodStart:string; debit:number; credit:number; net:number; debitChangePercent:number|null; creditChangePercent:number|null };
+type AlertEvent = { id:string; kpiCode:string; ruleCode:string; observedValue:number; thresholdValue:number; severity:string; status:string; triggeredAt:string };
 
 export default function AnalyticsWorkspace(){
  const {accessToken}=useAuth();
@@ -43,6 +44,10 @@ export default function AnalyticsWorkspace(){
  const [trendFrom,setTrendFrom]=useState("2026-01-01");
  const [trendTo,setTrendTo]=useState("2026-12-31");
  const [trendRows,setTrendRows]=useState<TrendRow[]>([]);
+ const [alerts,setAlerts]=useState<AlertEvent[]>([]);
+ const [alertCode,setAlertCode]=useState("NET_ABOVE_LIMIT");
+ const [alertThreshold,setAlertThreshold]=useState("1000000");
+ const [alertOperator,setAlertOperator]=useState("ABOVE");
  const configured=Boolean(companyId.trim()&&accessToken.trim());
  const base="/api/companies/"+encodeURIComponent(companyId.trim())+"/analytics";
 
@@ -147,6 +152,23 @@ export default function AnalyticsWorkspace(){
    setTrendRows(data.rows);setNotice("روند ماهانه دفتر کل محاسبه شد.");
   });
  }
+ async function createAlertRule(){
+  if(!kpiId)throw new Error("ابتدا شاخص موردنظر را انتخاب کنید.");
+  await action(async()=>{
+   await api(base+"/kpi-alerts/rules/"+kpiId,{method:"POST",body:JSON.stringify({code:alertCode,name:"قاعده هشدار شاخص",operatorCode:alertOperator,thresholdValue:Number(alertThreshold),severity:"WARNING"})});
+   setNotice("قاعده هشدار شاخص ثبت شد.");
+  });
+ }
+ async function loadAlerts(){
+  await action(async()=>setAlerts(await api<AlertEvent[]>(base+"/kpi-alerts/events")));
+ }
+ async function transitionAlert(id:string,target:"acknowledge"|"close"){
+  await action(async()=>{
+   await api(base+"/kpi-alerts/events/"+id+"/"+target,{method:"POST",body:JSON.stringify({note:"رسیدگی از محیط تحلیل مدیریتی"})});
+   setAlerts(await api<AlertEvent[]>(base+"/kpi-alerts/events"));
+   setNotice(target==="acknowledge"?"هشدار تأیید شد.":"هشدار بسته شد.");
+  });
+ }
  async function createDashboard(){
   await action(async()=>{
    const d=await api<Dashboard>(base+"/dashboards/",{method:"POST",body:JSON.stringify({code:dashboardCode,name:dashboardName,description:"داشبورد مدیریتی مالی",sensitivity:"INTERNAL"})});
@@ -209,6 +231,12 @@ export default function AnalyticsWorkspace(){
     <div className="analytics-fields"><label>شروع دوره<input type="date" value={periodStart} onChange={e=>setPeriodStart(e.target.value)}/></label><label>پایان دوره<input type="date" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)}/></label></div>
     <button className="primary-button" disabled={!kpiId||!run||run.status!=="SUCCEEDED"||busy} onClick={evaluateKpi}>ارزیابی شاخص با اجرای اخیر</button>
     {snapshots.length>0&&<div className="table-wrap"><table className="ledger-table"><thead><tr><th>پایان دوره</th><th>مقدار</th><th>هدف</th></tr></thead><tbody>{snapshots.map(s=><tr key={s.id}><td>{s.periodEnd}</td><td>{s.value.toLocaleString("fa-IR")}</td><td>{s.target?.toLocaleString("fa-IR")??"—"}</td></tr>)}</tbody></table></div>}
+    <h4>قواعد هشدار شاخص</h4>
+    <div className="analytics-fields"><label>کد قاعده<input value={alertCode} onChange={e=>setAlertCode(e.target.value)} dir="ltr"/></label><label>آستانه عددی<input type="number" value={alertThreshold} onChange={e=>setAlertThreshold(e.target.value)} dir="ltr"/></label></div>
+    <label>شرط هشدار<select value={alertOperator} onChange={e=>setAlertOperator(e.target.value)}><option value="ABOVE">بیشتر از آستانه</option><option value="BELOW">کمتر از آستانه</option></select></label>
+    <button className="secondary-button" disabled={!kpiId||busy} onClick={createAlertRule}>ثبت قاعده هشدار</button>
+    <button className="secondary-button" disabled={!configured||busy} onClick={loadAlerts}>دریافت هشدارها</button>
+    {alerts.length>0&&<div className="table-wrap"><table className="ledger-table"><thead><tr><th>شاخص</th><th>قاعده</th><th>مقدار</th><th>آستانه</th><th>وضعیت</th><th>رسیدگی</th></tr></thead><tbody>{alerts.map(a=><tr key={a.id}><td>{a.kpiCode}</td><td>{a.ruleCode}</td><td>{a.observedValue.toLocaleString("fa-IR")}</td><td>{a.thresholdValue.toLocaleString("fa-IR")}</td><td>{a.status}</td><td>{a.status==="OPEN"&&<button className="secondary-button" onClick={()=>void transitionAlert(a.id,"acknowledge")}>تأیید</button>}{a.status==="ACKNOWLEDGED"&&<button className="secondary-button" onClick={()=>void transitionAlert(a.id,"close")}>بستن</button>}</td></tr>)}</tbody></table></div>}
    </article>
    <article className="analytics-card">
     <h4>۳. داشبوردهای مدیریتی</h4>
