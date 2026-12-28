@@ -104,7 +104,35 @@ public static class AnalyticsKpiEndpoints
                 insert.Parameters.AddWithValue("actor",actor);insert.Parameters.AddWithValue("kpi",kpiId);
                 if(await insert.ExecuteNonQueryAsync(ct)==0)return Results.Conflict(new{error="این اجرای گزارش برای شاخص قبلاً ارزیابی شده است."});
             }
-            await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_EVALUATED","ANALYTICS_KPI_SNAPSHOT",id,new{kpiId,input.ReportRunId,input.PeriodStart,input.PeriodEnd,value=total},ct);
+            var alertRules=new List<(Guid Id,string Operator,decimal Threshold,string Severity)>();
+            await using(var rules=new NpgsqlCommand("SELECT id,operator_code,threshold_value,severity FROM analytics_kpi_alert_rules WHERE tenant_id=@t AND company_id=@c AND kpi_id=@k AND is_active",c,tx)){
+                rules.Parameters.AddWithValue("t",tenant);rules.Parameters.AddWithValue("c",companyId);rules.Parameters.AddWithValue("k",kpiId);
+                await using var rr=await rules.ExecuteReaderAsync(ct);
+                while(await rr.ReadAsync(ct))alertRules.Add((rr.GetGuid(0),rr.GetString(1),rr.GetDecimal(2),rr.GetString(3)));
+            }
+            foreach(var rule in alertRules){
+                var breached=rule.Operator=="ABOVE"?total>rule.Threshold:total<rule.Threshold;
+                if(!breached)continue;
+                var alertId=Guid.NewGuid();
+                await using(var alert=new NpgsqlCommand("""
+                    INSERT INTO analytics_kpi_alert_events(id,tenant_id,company_id,rule_id,kpi_id,snapshot_id,observed_value,threshold_value,severity)
+                    VALUES(@id,@t,@c,@rule,@kpi,@snapshot,@observed,@threshold,@severity)
+                    """,c,tx)){
+                    alert.Parameters.AddWithValue("id",alertId);alert.Parameters.AddWithValue("t",tenant);alert.Parameters.AddWithValue("c",companyId);
+                    alert.Parameters.AddWithValue("rule",rule.Id);alert.Parameters.AddWithValue("kpi",kpiId);alert.Parameters.AddWithValue("snapshot",id);
+                    alert.Parameters.AddWithValue("observed",total);alert.Parameters.AddWithValue("threshold",rule.Threshold);
+                    alert.Parameters.AddWithValue("severity",rule.Severity);await alert.ExecuteNonQueryAsync(ct);
+                }
+                await using(var history=new NpgsqlCommand("""
+                    INSERT INTO analytics_kpi_alert_history(tenant_id,company_id,alert_event_id,from_status,to_status,note,changed_by)
+                    VALUES(@t,@c,@id,NULL,'OPEN','Threshold breached during KPI evaluation',@actor)
+                    """,c,tx)){
+                    history.Parameters.AddWithValue("t",tenant);history.Parameters.AddWithValue("c",companyId);
+                    history.Parameters.AddWithValue("id",alertId);history.Parameters.AddWithValue("actor",actor);await history.ExecuteNonQueryAsync(ct);
+                }
+                await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_ALERT_TRIGGERED",alertId,new{kpiId,snapshotId=id,ruleId=rule.Id,value=total,threshold=rule.Threshold},ct);
+            }
+            await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_EVALUATED","ANALYTICS_KPI_SNAPSHOT",id,new{kpiId,input.ReportRunId,input.PeriodStart,input.PeriodEnd,value=total,alertsTriggered=alertRules.Count(r=>(r.Operator=="ABOVE"?total>r.Threshold:total<r.Threshold))},ct);
             await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/analytics/kpis/{kpiId}/snapshots/{id}",new{id,kpiId,value=total,input.PeriodStart,input.PeriodEnd});
         });
         group.MapGet("/{kpiId:guid}/snapshots",async Task<IResult>(Guid companyId,Guid kpiId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
