@@ -64,7 +64,7 @@ public static class AnalyticsKpiAlertEndpoints
                  WHERE e.tenant_id=@t AND e.company_id=@c AND (@status IS NULL OR e.status=@status)
                  ORDER BY e.triggered_at DESC LIMIT 500
                 """,c,tx);
-            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("status",(object?)state??DBNull.Value);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.Add("status",NpgsqlTypes.NpgsqlDbType.Varchar).Value=(object?)state??DBNull.Value;
             var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
                 while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),kpiId=r.GetGuid(1),kpiCode=r.GetString(2),kpiName=r.GetString(3),
                     ruleCode=r.GetString(4),observedValue=r.GetDecimal(5),thresholdValue=r.GetDecimal(6),severity=r.GetString(7),status=r.GetString(8),
