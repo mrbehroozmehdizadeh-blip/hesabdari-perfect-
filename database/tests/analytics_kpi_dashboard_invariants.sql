@@ -6,7 +6,7 @@ DECLARE
  c uuid:='fccccccc-cccc-4ccc-8ccc-cccccccc0001';
  actor uuid:='fccccccc-cccc-4ccc-8ccc-cccccccc0002';
  report uuid:=gen_random_uuid(); version_id uuid:=gen_random_uuid(); run_id uuid:=gen_random_uuid();
- kpi uuid:=gen_random_uuid(); dashboard uuid:=gen_random_uuid(); dashboard_version uuid:=gen_random_uuid();
+ kpi uuid:=gen_random_uuid(); dashboard uuid:=gen_random_uuid(); dashboard_version uuid:=gen_random_uuid(); blocked boolean:=false;
 BEGIN
  INSERT INTO tenants(id,tenant_code,display_name) VALUES(t,'AN-KPI-TEST','Analytics KPI test');
  PERFORM set_config('app.tenant_id',t::text,true);
@@ -26,6 +26,17 @@ BEGIN
  VALUES(kpi,t,c,'NET_LEDGER_VALUE','Net ledger value',report,version_id,'net',actor,actor);
  INSERT INTO analytics_kpi_snapshots(tenant_id,company_id,kpi_id,report_run_id,period_start,period_end,value,recorded_by)
  VALUES(t,c,kpi,run_id,'2026-01-01','2026-12-31',125.50,actor);
+ BEGIN
+  UPDATE analytics_kpi_snapshots SET value=999 WHERE tenant_id=t AND company_id=c AND id=(SELECT id FROM analytics_kpi_snapshots WHERE tenant_id=t AND company_id=c AND kpi_id=kpi);
+ EXCEPTION WHEN raise_exception THEN blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'KPI snapshot was mutable'; END IF;
+ blocked:=false;
+ BEGIN
+  DELETE FROM analytics_kpi_snapshots WHERE tenant_id=t AND company_id=c AND kpi_id=kpi;
+ EXCEPTION WHEN raise_exception THEN blocked:=true;
+ END;
+ IF NOT blocked THEN RAISE EXCEPTION 'KPI snapshot could be deleted'; END IF;
  INSERT INTO analytics_dashboards(id,tenant_id,company_id,dashboard_code,dashboard_name,owner_user_id,created_by)
  VALUES(dashboard,t,c,'FINANCE_OVERVIEW','Finance overview',actor,actor);
  INSERT INTO analytics_dashboard_versions(id,tenant_id,company_id,dashboard_id,version_number,layout_spec,widget_spec,created_by)
