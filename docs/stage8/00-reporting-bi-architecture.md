@@ -10,6 +10,22 @@ Stage 8 builds governed reporting on top of authoritative operational and ledger
 - Published report versions are immutable; execution request fields are immutable; invalid lifecycle reversals are rejected.
 - Forced row-level security and restricted runtime grants apply to every analytics table.
 
+## Batch 2 — Safe query planner and approved data source (implemented, intentionally narrow)
+- The API accepts only a structured JSON specification for the approved `general_ledger` source; arbitrary SQL, joins, predicates, identifiers and expressions are rejected.
+- The first allowlisted shape supports account grouping and debit/credit/net measures only. Every query is parameterized and forcibly scoped to the authenticated tenant and company.
+- A required `asOfDate` parameter is schema-validated before execution. Query execution has a 15-second database statement timeout and a 1,000-row cap.
+- The planner emits fixed SQL templates; it never concatenates user-supplied SQL or identifiers.
+
+## Batch 3 — Report authoring, validation and publication (initial API implemented)
+- APIs create report definitions, create draft versions, list versions and publish a draft version.
+- Publishing freezes the version and updates the active version pointer. The catalog records owner, sensitivity, category, creator and publication actor/time.
+- The initial schema validator permits only the first general-ledger report parameter and known output columns; broader source-specific schemas and regression fixtures remain to be added.
+
+## Batch 4 — Execution and result retrieval (first synchronous executor implemented)
+- A report run is registered, moved through queued/running to succeeded or failed, and audited.
+- Results are persisted in a tenant/company-scoped append-only result table and can be retrieved through an authorized API.
+- Execution is synchronous in the API request in this first cut; it is bounded by statement timeout and row cap. A distributed worker, cancellation, retry policy, result retention/cleanup, object storage and export formats are not yet implemented.
+
 ## Explicit non-goals of batch 1
 - No arbitrary SQL execution from user-provided report definitions.
 - No report rendering, query compiler, scheduler, export, dashboard designer, or BI engine is claimed complete.
