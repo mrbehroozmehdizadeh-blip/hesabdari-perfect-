@@ -55,13 +55,17 @@ BEGIN
  EXCEPTION WHEN raise_exception THEN
   IF SQLERRM='Invalid completed-to-open transition was accepted' THEN RAISE; END IF;
  END;
- PERFORM set_config('app.tenant_id',other_tenant::text,true);
- SET LOCAL ROLE samaneh_runtime;
- IF EXISTS(SELECT 1 FROM service_registered_assets WHERE tenant_id=t)
-   OR EXISTS(SELECT 1 FROM service_warranty_claims WHERE tenant_id=t)
-   OR EXISTS(SELECT 1 FROM service_repair_work_orders WHERE tenant_id=t)
-   OR EXISTS(SELECT 1 FROM service_work_order_history WHERE tenant_id=t)
-   OR EXISTS(SELECT 1 FROM service_work_order_parts WHERE tenant_id=t)
- THEN RAISE EXCEPTION 'Service workflow tenant isolation leaked another tenant'; END IF;
+ PERFORM set_config('app.test_tenant_id',t::text,true);
 END $service_test$;
+SELECT set_config('app.tenant_id',gen_random_uuid()::text,true);
+SET LOCAL ROLE samaneh_runtime;
+DO $service_rls_test$
+BEGIN
+ IF EXISTS(SELECT 1 FROM service_registered_assets WHERE tenant_id=current_setting('app.test_tenant_id')::uuid)
+   OR EXISTS(SELECT 1 FROM service_warranty_claims WHERE tenant_id=current_setting('app.test_tenant_id')::uuid)
+   OR EXISTS(SELECT 1 FROM service_repair_work_orders WHERE tenant_id=current_setting('app.test_tenant_id')::uuid)
+   OR EXISTS(SELECT 1 FROM service_work_order_history WHERE tenant_id=current_setting('app.test_tenant_id')::uuid)
+   OR EXISTS(SELECT 1 FROM service_work_order_parts WHERE tenant_id=current_setting('app.test_tenant_id')::uuid)
+ THEN RAISE EXCEPTION 'Service workflow tenant isolation leaked another tenant'; END IF;
+END $service_rls_test$;
 ROLLBACK;
