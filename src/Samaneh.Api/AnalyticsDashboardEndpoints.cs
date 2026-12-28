@@ -58,6 +58,10 @@ public static class AnalyticsDashboardEndpoints
                 await using var check=new NpgsqlCommand($"SELECT 1 FROM {table} WHERE tenant_id=@t AND company_id=@c AND id=@id AND status {(kind=="report"?"='ACTIVE'":"='ACTIVE'")}",c,tx);
                 check.Parameters.AddWithValue("t",tenant);check.Parameters.AddWithValue("c",companyId);check.Parameters.AddWithValue("id",reference);
                 if(await check.ExecuteScalarAsync(ct)is null)return Results.ValidationProblem(new Dictionary<string,string[]>{{"widgets",["هر ابزارک باید به گزارش یا شاخص فعال همین شرکت متصل باشد."]}});
+                var accessible=kind=="report"
+                    ? await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,reference,ct)
+                    : await AnalyticsReportEndpoints.CanAccessKpi(c,tx,tenant,companyId,actor,reference,ct);
+                if(!accessible)return Results.Forbid();
             }
             int version;
             await using(var next=new NpgsqlCommand("SELECT COALESCE(max(version_number),0)+1 FROM analytics_dashboard_versions WHERE tenant_id=@t AND company_id=@c AND dashboard_id=@id",c,tx)){
@@ -111,9 +115,19 @@ public static class AnalyticsDashboardEndpoints
                 """,c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",dashboardId);
             await using var r=await cmd.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return Results.NotFound();
-            var result=new{id=r.GetGuid(0),version=r.GetInt32(1),layout=JsonDocument.Parse(r.GetString(2)).RootElement.Clone(),
-                widgets=JsonDocument.Parse(r.GetString(3)).RootElement.Clone()};
-            await r.CloseAsync();await tx.CommitAsync(ct);return Results.Ok(result);
+            var layout=JsonDocument.Parse(r.GetString(2)).RootElement.Clone();
+            var widgets=JsonDocument.Parse(r.GetString(3)).RootElement.Clone();
+            var result=new{id=r.GetGuid(0),version=r.GetInt32(1),layout,widgets};
+            await r.CloseAsync();
+            foreach(var widget in widgets.EnumerateArray()){
+                var kind=widget.GetProperty("type").GetString();
+                var reference=Guid.Parse(widget.GetProperty("id").GetString()!);
+                var accessible=kind=="report"
+                    ? await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,reference,ct)
+                    : await AnalyticsReportEndpoints.CanAccessKpi(c,tx,tenant,companyId,actor,reference,ct);
+                if(!accessible)return Results.Forbid();
+            }
+            await tx.CommitAsync(ct);return Results.Ok(result);
         });
     }
     private static bool ValidateWidgets(JsonElement widgets,out string? error){
