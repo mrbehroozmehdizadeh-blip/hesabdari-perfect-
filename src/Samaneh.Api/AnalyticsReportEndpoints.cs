@@ -355,7 +355,7 @@ public static class AnalyticsReportEndpoints
         var value=await cmd.ExecuteScalarAsync(ct);
         return value is Guid reportId && await CanAccessReport(c,tx,tenant,company,actor,reportId,ct);
     }
-    private static async Task<bool> CanAccessSensitivity(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,string sensitivity,CancellationToken ct)
+    public static async Task<bool> CanAccessSensitivity(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,string sensitivity,CancellationToken ct)
     {
         if(sensitivity is "PUBLIC" or "INTERNAL")return true;
         if(sensitivity=="CONFIDENTIAL")
