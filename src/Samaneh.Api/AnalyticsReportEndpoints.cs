@@ -264,7 +264,7 @@ public static class AnalyticsReportEndpoints
                         if(includeWarehouse){row["warehouseCode"]=reader.GetString(offset++);row["warehouseName"]=reader.GetString(offset++);}
                         var quantity=reader.GetDecimal(offset);var value=reader.GetDecimal(offset+1);
                         if(requestedMeasures.Contains("quantity"))row["quantity"]=quantity;
-                        if(requestedMeasures.Contains("inventoryValue"))row["inventoryValue"]=value;
+                        if(requestedMeasures.Contains("inventory_value"))row["inventory_value"]=value;
                     }
                     rows.Add(row);
                 }
@@ -411,7 +411,7 @@ public static class AnalyticsReportEndpoints
         if(sourceCode=="general_ledger"){
             allowedDimensions=new HashSet<string>{"account"};allowedMeasures=new HashSet<string>{"debit","credit","net"};maxDimensions=1;
         }else if(sourceCode=="inventory_movements"){
-            allowedDimensions=new HashSet<string>{"item","warehouse"};allowedMeasures=new HashSet<string>{"quantity","inventoryValue"};maxDimensions=2;
+            allowedDimensions=new HashSet<string>{"item","warehouse"};allowedMeasures=new HashSet<string>{"quantity","inventory_value"};maxDimensions=2;
         }else{
             error="منبع گزارش در فهرست مجاز نیست.";return false;
         }
