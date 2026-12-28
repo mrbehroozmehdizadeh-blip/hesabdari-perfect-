@@ -4,7 +4,7 @@ DO $$
 DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid();
  partner uuid:=gen_random_uuid(); contract_id uuid:=gen_random_uuid(); version_id uuid:=gen_random_uuid();
- obligation_id uuid:=gen_random_uuid(); other_tenant uuid:=gen_random_uuid(); blocked boolean:=false;
+ obligation_id uuid:=gen_random_uuid(); blocked boolean:=false;
 BEGIN
  INSERT INTO tenants(id,tenant_code,display_name) VALUES(t,'CT-'||replace(t::text,'-',''),'Contract test');
  PERFORM set_config('app.tenant_id',t::text,true);
@@ -28,11 +28,19 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM business_contract_obligations WHERE tenant_id=t AND company_id=c AND id=obligation_id) THEN
   RAISE EXCEPTION 'Contract obligation was not persisted';
  END IF;
- PERFORM set_config('app.tenant_id',other_tenant::text,true);
- IF EXISTS(SELECT 1 FROM business_contracts WHERE tenant_id=t)
-    OR EXISTS(SELECT 1 FROM business_contract_versions WHERE tenant_id=t)
-    OR EXISTS(SELECT 1 FROM business_contract_obligations WHERE tenant_id=t) THEN
+ PERFORM set_config('app.test_contract_tenant',t::text,true);
+END $;
+
+-- Seed as owner; verify visibility under the restricted runtime role so FORCE RLS is exercised.
+SET LOCAL ROLE samaneh_runtime;
+SELECT set_config('app.tenant_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',true);
+DO $
+BEGIN
+ IF EXISTS(SELECT 1 FROM business_contracts WHERE tenant_id=current_setting('app.test_contract_tenant')::uuid)
+    OR EXISTS(SELECT 1 FROM business_contract_versions WHERE tenant_id=current_setting('app.test_contract_tenant')::uuid)
+    OR EXISTS(SELECT 1 FROM business_contract_obligations WHERE tenant_id=current_setting('app.test_contract_tenant')::uuid) THEN
   RAISE EXCEPTION 'Contract tenant isolation leaked another tenant data';
  END IF;
-END $$;
+END $;
+RESET ROLE;
 ROLLBACK;
