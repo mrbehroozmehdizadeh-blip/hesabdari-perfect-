@@ -37,7 +37,7 @@ public static class AnalyticsKpiEndpoints
                  ON d.tenant_id=v.tenant_id AND d.company_id=v.company_id AND d.id=v.report_id
                  WHERE v.tenant_id=@t AND v.company_id=@c AND v.report_id=@r AND v.id=@v
                    AND v.status='PUBLISHED' AND d.status='ACTIVE'
-                   AND v.query_spec->'measures' ? @measure
+                   AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(v.query_spec->'measures') AS m(value) WHERE m.value=@measure)
                 """,c,tx)){
                 version.Parameters.AddWithValue("t",tenant);version.Parameters.AddWithValue("c",companyId);
                 version.Parameters.AddWithValue("r",input.ReportId);version.Parameters.AddWithValue("v",input.ReportVersionId);
@@ -85,7 +85,7 @@ public static class AnalyticsKpiEndpoints
                 if(!await reader.ReadAsync(ct))return Results.ValidationProblem(new Dictionary<string,string[]>{{"reportRunId",["اجرای موفق و متناظر با نسخه گزارش شاخص یافت نشد."]}});
                 var json=reader.GetString(0);var runParameters=reader.GetString(1);await reader.CloseAsync();
                 using(var parameters=JsonDocument.Parse(runParameters)){
-                    if(!parameters.RootElement.TryGetProperty("asOfDate",out var date)||date.GetString()!=input.PeriodEnd.ToString("yyyy-MM-dd"))
+                    if(!parameters.RootElement.TryGetProperty("asOfDate",out var date)||date.GetString()!=input.PeriodEnd.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))
                         return Results.ValidationProblem(new Dictionary<string,string[]>{{"periodEnd",["تاریخ پایان دوره شاخص باید با تاریخ مبنای اجرای گزارش برابر باشد."]}});
                 }
                 using var doc=JsonDocument.Parse(json);
