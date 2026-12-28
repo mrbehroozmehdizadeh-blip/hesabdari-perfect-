@@ -65,6 +65,7 @@ jobs:
           psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f database/tests/analytics_report_sensitivity_invariants.sql
           psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f database/tests/inventory_analytics_reporting_invariants.sql
           psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f database/tests/inventory_kpi_measure_invariants.sql
+          psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f database/tests/payroll_analytics_summary_invariants.sql
       - name: Test
         env:
           SAMANEH_ACCOUNT_TEST_CONNECTION: Host=localhost;Port=5432;Database=samaneh_api_test;Username=samaneh_ci;Password=ci-test-password
