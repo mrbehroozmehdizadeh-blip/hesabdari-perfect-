@@ -28,8 +28,6 @@ Existing integration points verified on the stage-5 baseline:
 - Contract header, counterparties, versioned terms, amendments, obligations, milestones, renewal, termination, and approval.
 - Immutable approved versions; amendments create a new version.
 - Contract milestones may reference project, invoice, purchase order, delivery, and payment source records; no duplicate financial ledger.
-
-### Batch 31 — Contract lifecycle
 - Tenant/company-scoped contract register linked to the existing business-partner master.
 - Contract classification, lifecycle status, start/end dates, currency and owner.
 - Draft version creation and explicit approval; approved/superseded terms are immutable.
@@ -38,10 +36,11 @@ Existing integration points verified on the stage-5 baseline:
 - APIs expose contract register, create, version, approve, and obligation workflows.
 
 ### Batch 32 — Document and correspondence
-- Metadata, version history, checksum, classification, retention, access policy, and links to business records.
-- Store binary objects through the repository's configured storage abstraction; do not put file bytes in business tables.
-- Incoming/outgoing correspondence, assignment, routing, response deadlines, and audit trail.
-- Access checks must validate tenant, company, record relationship, and document classification.
+- Tenant/company-scoped document register with classification, confidentiality, metadata and links to existing partners, contracts and service cases.
+- Immutable version metadata with storage key, original filename, MIME type, size and SHA-256 checksum; binary content remains outside business tables and requires a configured object-storage adapter before production use.
+- Incoming/outgoing correspondence register with sender, recipient, linked records, assignee, response deadline and controlled lifecycle.
+- Append-only version/history records, forced RLS, least-privilege runtime grants, permission checks and audit events.
+- API endpoints expose document registration, version registration, correspondence registration, filtering and status transitions; actual binary upload/download, retention automation and classification-based download authorization remain follow-on acceptance items.
 
 ### Batch 33 — Supplier collaboration and stakeholder portal
 - Supplier onboarding, qualification, RFQ/quotation, scorecards, PO acknowledgement, delivery scheduling, and quality claims.
