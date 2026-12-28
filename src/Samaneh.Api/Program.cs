@@ -569,6 +569,17 @@ if (authenticationConfigured)
     TreasuryInvoiceAllocationEndpoints.Map(app);
     BusinessPartnerTreasuryEndpoints.Map(app);
     ExchangeRateEndpoints.Map(app);
+    AnalyticsReportEndpoints.Map(app);
+    AnalyticsKpiEndpoints.Map(app);
+    AnalyticsDashboardEndpoints.Map(app);
+    AnalyticsTrendEndpoints.Map(app);
+    AnalyticsKpiAlertEndpoints.Map(app);
+    CrmEndpoints.Map(app);
+    CrmServiceEndpoints.Map(app);
+    ContractEndpoints.Map(app);
+    DocumentCorrespondenceEndpoints.Map(app);
+    ServiceWarrantyEndpoints.Map(app);
+    SupplierCollaborationEndpoints.Map(app);
     InvoiceEndpoints.Map(app);
     SourceDocumentJournalEndpoints.Map(app);
     InventoryEndpoints.Map(app);
