@@ -95,11 +95,15 @@ export default function AnalyticsWorkspace(){
    const v=await api<ReportVersion>(base+"/reports/"+selectedReport+"/versions",{method:"POST",body:JSON.stringify({
     querySpec:reportSource==="general_ledger"
      ?{source:"general_ledger",dimensions:["account"],measures:["debit","credit","net"]}
-     :{source:"inventory_movements",dimensions:["item","warehouse"],measures:["quantity","inventory_value"]},
+     :reportSource==="inventory_movements"
+      ?{source:"inventory_movements",dimensions:["item","warehouse"],measures:["quantity","inventory_value"]}
+      :{source:"payroll_summary",dimensions:["period","currency"],measures:["gross_earnings","employee_deductions","income_tax","employer_contributions","net_pay","employee_count"]},
     parameterSchema:{asOfDate:{type:"date",required:true}},
     outputSchema:reportSource==="general_ledger"
      ?{columns:["accountCode","accountName","debit","credit","net"]}
-     :{columns:["itemCode","itemName","warehouseCode","warehouseName","quantity","inventory_value"]}
+     :reportSource==="inventory_movements"
+      ?{columns:["itemCode","itemName","warehouseCode","warehouseName","quantity","inventory_value"]}
+      :{columns:["periodCode","periodStart","periodEnd","currencyCode","gross_earnings","employee_deductions","income_tax","employer_contributions","net_pay","employee_count"]}
    })});
    setVersions(old=>[v,...old]);setSelectedVersion(v.id);setNotice("نسخه پیش‌نویس ایجاد شد؛ برای استفاده باید منتشر شود.");
   });
@@ -147,7 +151,7 @@ export default function AnalyticsWorkspace(){
   const version=versions.find(v=>v.id===selectedVersion&&v.status==="PUBLISHED");
   if(!selectedReport||!version)throw new Error("برای تعریف شاخص، نسخه منتشرشده گزارش را انتخاب کنید.");
   await action(async()=>{
-   const k=await api<Kpi>(base+"/kpis/",{method:"POST",body:JSON.stringify({code:kpiCode,name:kpiName,description:"شاخص مشتق‌شده از گزارش دفتر کل",reportId:selectedReport,reportVersionId:version.id,measure:kpiMeasure,unit:kpiMeasure==="quantity"||kpiMeasure==="employee_count"?"COUNT":"CURRENCY",targetValue:kpiTarget?Number(kpiTarget):null})});
+   const k=await api<Kpi>(base+"/kpis/",{method:"POST",body:JSON.stringify({code:kpiCode,name:kpiName,description:"شاخص مشتق‌شده از گزارش منتخب",reportId:selectedReport,reportVersionId:version.id,measure:kpiMeasure,unit:kpiMeasure==="quantity"||kpiMeasure==="employee_count"?"COUNT":"CURRENCY",targetValue:kpiTarget?Number(kpiTarget):null})});
    setKpis(old=>[...old,k]);setKpiId(k.id);setNotice("تعریف شاخص کلیدی عملکرد ثبت شد.");
   });
  }
@@ -188,7 +192,7 @@ export default function AnalyticsWorkspace(){
  }
  async function createDashboard(){
   await action(async()=>{
-   const d=await api<Dashboard>(base+"/dashboards/",{method:"POST",body:JSON.stringify({code:dashboardCode,name:dashboardName,description:"داشبورد مدیریتی مالی",sensitivity:"INTERNAL"})});
+   const d=await api<Dashboard>(base+"/dashboards/",{method:"POST",body:JSON.stringify({code:dashboardCode,name:dashboardName,description:"داشبورد مدیریتی مالی",sensitivity:reportSource==="payroll_summary"?"CONFIDENTIAL":"INTERNAL"})});
    setDashboards(old=>[...old,d]);setSelectedDashboard(d.id);setNotice("داشبورد ایجاد شد؛ نسخه نخست را با ابزارک گزارش انتخابی بسازید.");
   });
  }
@@ -229,7 +233,7 @@ export default function AnalyticsWorkspace(){
   <div className="analytics-grid">
    <article className="analytics-card">
     <h4>۱. کاتالوگ و اجرای گزارش</h4>
-    <div className="analytics-fields"><label>منبع گزارش<select value={reportSource} onChange={e=>{const value=e.target.value as "general_ledger"|"inventory_movements";setReportSource(value);setReportCode(value==="general_ledger"?"GL_TRIAL_BALANCE":value==="inventory_movements"?"INVENTORY_MOVEMENT_VALUE":"PAYROLL_PERIOD_SUMMARY");setReportName(value==="general_ledger"?"تراز دفتر کل":value==="inventory_movements"?"گردش و ارزش موجودی":"خلاصه حقوق و دستمزد");setKpiMeasure(value==="general_ledger"?"net":value==="inventory_movements"?"inventory_value":"net_pay");}}><option value="general_ledger">دفتر کل</option><option value="inventory_movements">گردش موجودی انبار</option><option value="payroll_summary">خلاصه محرمانه حقوق و دستمزد</option></select></label><label>کد گزارش<input value={reportCode} onChange={e=>setReportCode(e.target.value)} dir="ltr"/></label><label>عنوان گزارش<input value={reportName} onChange={e=>setReportName(e.target.value)}/></label></div>
+    <div className="analytics-fields"><label>منبع گزارش<select value={reportSource} onChange={e=>{const value=e.target.value as "general_ledger"|"inventory_movements"|"payroll_summary";setReportSource(value);setReportCode(value==="general_ledger"?"GL_TRIAL_BALANCE":value==="inventory_movements"?"INVENTORY_MOVEMENT_VALUE":"PAYROLL_PERIOD_SUMMARY");setReportName(value==="general_ledger"?"تراز دفتر کل":value==="inventory_movements"?"گردش و ارزش موجودی":"خلاصه حقوق و دستمزد");setKpiMeasure(value==="general_ledger"?"net":value==="inventory_movements"?"inventory_value":"net_pay");}}><option value="general_ledger">دفتر کل</option><option value="inventory_movements">گردش موجودی انبار</option><option value="payroll_summary">خلاصه محرمانه حقوق و دستمزد</option></select></label><label>کد گزارش<input value={reportCode} onChange={e=>setReportCode(e.target.value)} dir="ltr"/></label><label>عنوان گزارش<input value={reportName} onChange={e=>setReportName(e.target.value)}/></label></div>
     <div className="analytics-actions"><button className="secondary-button" disabled={!configured||busy} onClick={createReport}>تعریف گزارش</button><button className="secondary-button" disabled={!selectedReport||busy} onClick={createVersion}>ایجاد نسخه {reportSource==="general_ledger"?"دفتر کل":reportSource==="inventory_movements"?"موجودی انبار":"حقوق و دستمزد"}</button></div>
     <label>گزارش<select value={selectedReport} onChange={e=>void selectReport(e.target.value)}><option value="">انتخاب گزارش</option>{reports.map(r=><option key={r.id} value={r.id}>{r.code} · {r.name} · {r.status}</option>)}</select></label>
     <label>نسخه<select value={selectedVersion} onChange={e=>setSelectedVersion(e.target.value)}><option value="">انتخاب نسخه</option>{versions.map(v=><option key={v.id} value={v.id}>نسخه {v.version} · {v.status}</option>)}</select></label>
