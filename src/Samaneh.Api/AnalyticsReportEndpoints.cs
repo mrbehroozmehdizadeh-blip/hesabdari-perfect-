@@ -274,7 +274,7 @@ public static class AnalyticsReportEndpoints
                           FROM general_ledger_lines gl
                          WHERE gl.tenant_id=@t AND gl.company_id=@c AND gl.entry_date<=@asOfDate LIMIT 1001
                         """;
-                }else{
+                }else if(sourceCode=="inventory_movements"){
                     var itemColumns=includeItem?"i.item_code,i.item_name,":"";
                     var warehouseColumns=includeWarehouse?"w.warehouse_code,w.warehouse_name,":"";
                     var groupColumns=string.Join(",",new[]{includeItem?"i.item_code":null,includeItem?"i.item_name":null,
@@ -287,6 +287,22 @@ public static class AnalyticsReportEndpoints
                           JOIN inventory_items i ON i.tenant_id=m.tenant_id AND i.company_id=m.company_id AND i.id=m.item_id
                           JOIN inventory_warehouses w ON w.tenant_id=m.tenant_id AND w.company_id=m.company_id AND w.id=m.warehouse_id
                          WHERE m.tenant_id=@t AND m.company_id=@c AND d.document_status='POSTED' AND d.document_date<=@asOfDate
+                         {(groupColumns.Length>0?$"GROUP BY {groupColumns} ORDER BY {groupColumns}":"")} LIMIT 1001
+                        """;
+                }else{
+                    var periodColumns=includePeriod?"p.period_code,p.period_start,p.period_end,":"";
+                    var currencyColumns=includeCurrency?"pr.currency_code,":"";
+                    var groupColumns=string.Join(",",new[]{includePeriod?"p.period_code":null,includePeriod?"p.period_start":null,
+                        includePeriod?"p.period_end":null,includeCurrency?"pr.currency_code":null}.Where(x=>x is not null));
+                    sql=$"""
+                        SELECT {periodColumns}{currencyColumns}
+                               COALESCE(sum(pr.gross_earnings),0),COALESCE(sum(pr.employee_deductions),0),
+                               COALESCE(sum(pr.income_tax),0),COALESCE(sum(pr.employer_contributions),0),
+                               COALESCE(sum(pr.net_pay),0),COALESCE(sum(pr.employee_count),0)
+                          FROM payroll_runs pr
+                          JOIN payroll_periods p ON p.tenant_id=pr.tenant_id AND p.company_id=pr.company_id AND p.id=pr.payroll_period_id
+                         WHERE pr.tenant_id=@t AND pr.company_id=@c AND pr.run_status IN ('APPROVED','POSTED')
+                           AND p.period_end<=@asOfDate
                          {(groupColumns.Length>0?$"GROUP BY {groupColumns} ORDER BY {groupColumns}":"")} LIMIT 1001
                         """;
                 }
@@ -303,13 +319,26 @@ public static class AnalyticsReportEndpoints
                         if(requestedMeasures.Contains("debit"))row["debit"]=debit;
                         if(requestedMeasures.Contains("credit"))row["credit"]=credit;
                         if(requestedMeasures.Contains("net"))row["net"]=net;
-                    }else{
+                    }else if(sourceCode=="inventory_movements"){
                         var offset=0;
                         if(includeItem){row["itemCode"]=reader.GetString(offset++);row["itemName"]=reader.GetString(offset++);}
                         if(includeWarehouse){row["warehouseCode"]=reader.GetString(offset++);row["warehouseName"]=reader.GetString(offset++);}
                         var quantity=reader.GetDecimal(offset);var value=reader.GetDecimal(offset+1);
                         if(requestedMeasures.Contains("quantity"))row["quantity"]=quantity;
                         if(requestedMeasures.Contains("inventory_value"))row["inventory_value"]=value;
+                    }else{
+                        var offset=0;
+                        if(includePeriod){row["periodCode"]=reader.GetString(offset++);row["periodStart"]=reader.GetFieldValue<DateOnly>(offset++);row["periodEnd"]=reader.GetFieldValue<DateOnly>(offset++);}
+                        if(includeCurrency)row["currencyCode"]=reader.GetString(offset++);
+                        var gross=reader.GetDecimal(offset++);var deductions=reader.GetDecimal(offset++);
+                        var tax=reader.GetDecimal(offset++);var employer=reader.GetDecimal(offset++);
+                        var net=reader.GetDecimal(offset++);var employees=reader.GetInt64(offset);
+                        if(requestedMeasures.Contains("gross_earnings"))row["gross_earnings"]=gross;
+                        if(requestedMeasures.Contains("employee_deductions"))row["employee_deductions"]=deductions;
+                        if(requestedMeasures.Contains("income_tax"))row["income_tax"]=tax;
+                        if(requestedMeasures.Contains("employer_contributions"))row["employer_contributions"]=employer;
+                        if(requestedMeasures.Contains("net_pay"))row["net_pay"]=net;
+                        if(requestedMeasures.Contains("employee_count"))row["employee_count"]=employees;
                     }
                     rows.Add(row);
                 }
