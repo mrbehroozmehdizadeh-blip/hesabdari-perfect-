@@ -517,8 +517,10 @@ public static class AnalyticsReportEndpoints
            dimensionValues.Any(x=>x.ValueKind!=JsonValueKind.String||!allowedDimensions.Contains(x.GetString()!))||
            measureValues.Any(x=>x.ValueKind!=JsonValueKind.String||!allowedMeasures.Contains(x.GetString()!))||
            dimensionValues.Select(x=>x.GetString()).Distinct(StringComparer.Ordinal).Count()!=dimensionValues.Length||
-           measureValues.Select(x=>x.GetString()).Distinct(StringComparer.Ordinal).Count()!=measureValues.Length)
-        {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست یا تکراری است.";return false;}
+           measureValues.Select(x=>x.GetString()).Distinct(StringComparer.Ordinal).Count()!=measureValues.Length||
+           (sourceCode=="payroll_summary" && (dimensionValues.Length!=2 ||
+             !dimensionValues.Any(x=>x.GetString()=="period") || !dimensionValues.Any(x=>x.GetString()=="currency"))))
+        {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست، تکراری است یا برای حقوق و دستمزد باید دوره و ارز هر دو مشخص شوند.";return false;}
         if(spec.EnumerateObject().Any(p=>p.Name is not ("source" or "dimensions" or "measures")))
         {error="ویژگی ناشناخته در مشخصات گزارش مجاز نیست.";return false;}
         return true;
