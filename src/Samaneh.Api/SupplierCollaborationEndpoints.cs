@@ -93,6 +93,50 @@ public static class SupplierCollaborationEndpoints
             await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/supplier-collaboration/messages/{id}",new{id});
         });
 
+        company.MapPost("/memberships",async Task<IResult>(Guid companyId,InviteSupplierPortalMember input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            var issuer=input.IdentityIssuer?.Trim();var subject=input.IdentitySubject?.Trim();var email=input.Email?.Trim();var name=input.DisplayName?.Trim();
+            if(string.IsNullOrWhiteSpace(issuer)||issuer.Length>300||string.IsNullOrWhiteSpace(subject)||subject.Length>300||
+               string.IsNullOrWhiteSpace(email)||email.Length>254||!email.Contains('@')||string.IsNullOrWhiteSpace(name)||name.Length>160)
+                return Results.BadRequest(new{error="مشخصات هویت بیرونی تأمین‌کننده معتبر نیست."});
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"SUPPLIER_PORTAL_ADMIN",ct))return Results.Forbid();
+            var id=Guid.NewGuid();
+            try{
+                await using var cmd=new NpgsqlCommand("""
+                    INSERT INTO supplier_portal_memberships(id,tenant_id,company_id,partner_id,identity_issuer,identity_subject,email,display_name,invited_by)
+                    SELECT @id,@t,@c,p.id,@issuer,@subject,@email,@name,@actor FROM business_partners p
+                     WHERE p.tenant_id=@t AND p.company_id=@c AND p.id=@partner AND p.is_active AND p.partner_type IN('SUPPLIER','BOTH')
+                    """,c,tx);
+                cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);
+                cmd.Parameters.AddWithValue("partner",input.SupplierPartnerId);cmd.Parameters.AddWithValue("issuer",issuer);cmd.Parameters.AddWithValue("subject",subject);
+                cmd.Parameters.AddWithValue("email",email);cmd.Parameters.AddWithValue("name",name);cmd.Parameters.AddWithValue("actor",actor);
+                if(await cmd.ExecuteNonQueryAsync(ct)==0)return Results.ValidationProblem(new Dictionary<string,string[]>{{"supplierPartnerId",["تأمین‌کننده فعال همین شرکت باید انتخاب شود."]}});
+            }catch(PostgresException ex)when(ex.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="این هویت قبلاً برای این تأمین‌کننده دعوت شده است."});}
+            await Audit(c,tx,tenant,companyId,actor,"SUPPLIER_PORTAL_MEMBER_INVITED",id,new{input.SupplierPartnerId,issuer,subject},ct);
+            await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/supplier-collaboration/memberships/{id}",new{id,status="INVITED"});
+        });
+        company.MapPost("/memberships/{membershipId:guid}/activate",async Task<IResult>(Guid companyId,Guid membershipId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"SUPPLIER_PORTAL_ADMIN",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("UPDATE supplier_portal_memberships SET status='ACTIVE',activated_at=now(),revoked_at=NULL WHERE tenant_id=@t AND company_id=@c AND id=@id AND status='INVITED'",c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",membershipId);
+            if(await cmd.ExecuteNonQueryAsync(ct)==0)return Results.Conflict(new{error="دعوت معتبر و فعال‌نشده یافت نشد."});
+            await Audit(c,tx,tenant,companyId,actor,"SUPPLIER_PORTAL_MEMBER_ACTIVATED",membershipId,new{},ct);
+            await tx.CommitAsync(ct);return Results.Ok(new{id=membershipId,status="ACTIVE"});
+        });
+        company.MapPost("/memberships/{membershipId:guid}/revoke",async Task<IResult>(Guid companyId,Guid membershipId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"SUPPLIER_PORTAL_ADMIN",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("UPDATE supplier_portal_memberships SET status='REVOKED',revoked_at=now() WHERE tenant_id=@t AND company_id=@c AND id=@id AND status<>'REVOKED'",c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",membershipId);
+            if(await cmd.ExecuteNonQueryAsync(ct)==0)return Results.NotFound();
+            await Audit(c,tx,tenant,companyId,actor,"SUPPLIER_PORTAL_MEMBER_REVOKED",membershipId,new{},ct);
+            await tx.CommitAsync(ct);return Results.Ok(new{id=membershipId,status="REVOKED"});
+        });
+
         var portal=app.MapGroup("/api/supplier-portal").RequireAuthorization();
         portal.MapGet("/requests",async Task<IResult>(ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
             if(!PortalIdentity(user,out var tenant,out var issuer,out var subject)||ds is null)return Results.Unauthorized();
@@ -152,3 +196,4 @@ public static class SupplierCollaborationEndpoints
 }
 public sealed record CreateSupplierRequest(string? RequestNumber,string? RequestType,Guid SupplierPartnerId,string? Subject,string? Description,Guid? SourceContractId,Guid? SourceDocumentId,DateTimeOffset? DueAt);
 public sealed record SupplierMessage(string? Message,Guid? DocumentId);
+\npublic sealed record InviteSupplierPortalMember(Guid SupplierPartnerId,string? IdentityIssuer,string? IdentitySubject,string? Email,string? DisplayName);\n
