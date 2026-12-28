@@ -40,9 +40,10 @@ public static class AnalyticsDashboardEndpoints
         });
         group.MapPost("/{dashboardId:guid}/versions",async Task<IResult>(Guid companyId,Guid dashboardId,CreateAnalyticsDashboardVersion input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            string? widgetError=null;
             if(input.LayoutSpec.ValueKind!=JsonValueKind.Object||input.LayoutSpec.GetRawText().Length>8000||
                input.WidgetSpec.ValueKind!=JsonValueKind.Array||input.WidgetSpec.GetArrayLength() is <1 or >24||
-               !ValidateWidgets(input.WidgetSpec,out var widgetError))
+               !ValidateWidgets(input.WidgetSpec,out widgetError))
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"widgets",[widgetError??"ساختار چیدمان و ابزارک‌ها معتبر نیست."]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_DASHBOARD_MANAGE",ct))return Results.Forbid();
