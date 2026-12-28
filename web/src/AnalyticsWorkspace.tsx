@@ -8,6 +8,7 @@ type Kpi = { id:string; code:string; name:string; measure:string; unit:string; t
 type Dashboard = { id:string; code:string; name:string; status:string; currentVersion:number };
 type Snapshot = { id:string; periodStart:string; periodEnd:string; value:number; target:number|null };
 type DashboardView = { version:number; widgets:Array<{type:string;id:string;title?:string}> };
+type TrendRow = { periodStart:string; debit:number; credit:number; net:number; debitChangePercent:number|null; creditChangePercent:number|null };
 
 export default function AnalyticsWorkspace(){
  const {accessToken}=useAuth();
@@ -39,6 +40,9 @@ export default function AnalyticsWorkspace(){
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
+ const [trendFrom,setTrendFrom]=useState("2026-01-01");
+ const [trendTo,setTrendTo]=useState("2026-12-31");
+ const [trendRows,setTrendRows]=useState<TrendRow[]>([]);
  const configured=Boolean(companyId.trim()&&accessToken.trim());
  const base="/api/companies/"+encodeURIComponent(companyId.trim())+"/analytics";
 
@@ -136,6 +140,13 @@ export default function AnalyticsWorkspace(){
   setKpiId(id);if(!id)return;
   await action(async()=>setSnapshots(await api<Snapshot[]>(base+"/kpis/"+id+"/snapshots")));
  }
+ async function loadTrend(){
+  await action(async()=>{
+   const params=new URLSearchParams({fromDate:trendFrom,toDate:trendTo});
+   const data=await api<{rows:TrendRow[]}>(base+"/trends/general-ledger?"+params.toString());
+   setTrendRows(data.rows);setNotice("روند ماهانه دفتر کل محاسبه شد.");
+  });
+ }
  async function createDashboard(){
   await action(async()=>{
    const d=await api<Dashboard>(base+"/dashboards/",{method:"POST",body:JSON.stringify({code:dashboardCode,name:dashboardName,description:"داشبورد مدیریتی مالی",sensitivity:"INTERNAL"})});
@@ -169,6 +180,13 @@ export default function AnalyticsWorkspace(){
   <div className="panel-head"><div><h3>گزارش‌گیری، هوش تجاری و تحلیل مدیریتی</h3><p>کاتالوگ گزارش، نسخه‌بندی، اجرای کنترل‌شده دفتر کل، شاخص‌های کلیدی و داشبوردهای نسخه‌دار.</p></div><span className="tag">متصل به API</span></div>
   <div className="analytics-toolbar"><label>شناسه شرکت<input value={companyId} onChange={e=>{setCompanyId(e.target.value);setReports([]);setVersions([]);setKpis([]);setDashboards([]);setRun(null);setResult(null);}} placeholder="UUID شرکت" dir="ltr"/></label><button className="primary-button" disabled={!configured||busy} onClick={loadAll}>دریافت اطلاعات تحلیلی</button></div>
   {error&&<div className="account-alert error" role="alert">{error}</div>}{notice&&<div className="account-alert success" role="status">{notice}</div>}
+  <article className="analytics-card">
+   <h4>تحلیل روند ماهانه دفتر کل</h4>
+   <div className="analytics-fields"><label>از تاریخ<input type="date" value={trendFrom} onChange={e=>setTrendFrom(e.target.value)}/></label><label>تا تاریخ<input type="date" value={trendTo} onChange={e=>setTrendTo(e.target.value)}/></label></div>
+   <button className="primary-button" disabled={!configured||busy} onClick={loadTrend}>محاسبه روند</button>
+   {trendRows.length>0&&<div className="table-wrap"><table className="ledger-table"><thead><tr><th>ماه</th><th>بدهکار</th><th>بستانکار</th><th>خالص</th><th>تغییر بدهکار ٪</th><th>تغییر بستانکار ٪</th></tr></thead><tbody>{trendRows.map(row=><tr key={row.periodStart}><td>{new Date(row.periodStart).toLocaleDateString("fa-IR",{year:"numeric",month:"long"})}</td><td>{row.debit.toLocaleString("fa-IR")}</td><td>{row.credit.toLocaleString("fa-IR")}</td><td>{row.net.toLocaleString("fa-IR")}</td><td>{row.debitChangePercent===null?"—":row.debitChangePercent.toLocaleString("fa-IR")+"٪"}</td><td>{row.creditChangePercent===null?"—":row.creditChangePercent.toLocaleString("fa-IR")+"٪"}</td></tr>)}</tbody></table></div>}
+   <p className="account-footnote">درصد تغییر نسبت به ماه قبل محاسبه می‌شود؛ در ماه مبنا یا وقتی مقدار ماه قبل صفر است، درصد تغییر نمایش داده نمی‌شود.</p>
+  </article>
   <div className="analytics-grid">
    <article className="analytics-card">
     <h4>۱. کاتالوگ و اجرای گزارش</h4>
