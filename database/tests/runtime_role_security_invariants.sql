@@ -80,7 +80,7 @@ BEGIN
                OR has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'DELETE') THEN
                 RAISE EXCEPTION 'Append-only SELECT/INSERT grants are incorrect for public.%',tenant_table.relname;
             END IF;
-        ELSIF tenant_table.relname IN ('crm_service_cases','business_documents','business_correspondence','service_registered_assets','service_warranty_claims','service_repair_work_orders','service_work_order_tasks','supplier_portal_memberships','supplier_collaboration_requests') THEN
+        ELSIF tenant_table.relname IN ('crm_service_cases','business_documents','business_correspondence','service_registered_assets','service_warranty_claims','service_repair_work_orders','service_work_order_tasks','supplier_portal_memberships','supplier_collaboration_requests','analytics_report_definitions','analytics_report_versions','analytics_report_runs') THEN
             IF NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'SELECT')
                OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'INSERT')
                OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'UPDATE')
