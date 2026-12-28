@@ -1,12 +1,12 @@
 -- Rollback-only service-case SLA, history and tenant isolation invariants.
 BEGIN;
-DO $
+DO $$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='fk_crm_sla_company' AND confdeltype='c') THEN
   RAISE EXCEPTION 'Company-owned CRM SLA policies must cascade when an empty company is deleted';
  END IF;
-END $;
-DO $
+END $$;
+DO $$
 DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid();
  partner uuid:=gen_random_uuid(); v_case_id uuid:=gen_random_uuid(); policy_id uuid;
@@ -44,7 +44,7 @@ END $$;
 -- The owner seeds the fixture; the actual isolation assertion runs as the restricted runtime role.
 SET LOCAL ROLE samaneh_runtime;
 SELECT set_config('app.tenant_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',true);
-DO $$
+DO $$$
 BEGIN
  IF EXISTS(SELECT 1 FROM crm_service_cases WHERE tenant_id=current_setting('app.test_crm_service_tenant')::uuid)
     OR EXISTS(SELECT 1 FROM crm_service_case_history WHERE tenant_id=current_setting('app.test_crm_service_tenant')::uuid) THEN
