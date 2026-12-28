@@ -32,11 +32,11 @@ public static class AnalyticsKpiEndpoints
         });
         group.MapPost("/",async Task<IResult>(Guid companyId,CreateAnalyticsKpi input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
-            var code=input.Code?.Trim().ToUpperInvariant();var name=input.Name?.Trim();var measure=input.Measure?.Trim().ToLowerInvariant();
+            var code=input.Code?.Trim().ToUpperInvariant();var name=input.Name?.Trim();var measure=input.Measure?.Trim();
             var unit=input.Unit?.Trim().ToUpperInvariant()??"CURRENCY";var description=input.Description?.Trim()??"";
             if(string.IsNullOrWhiteSpace(code)||!System.Text.RegularExpressions.Regex.IsMatch(code,"^[A-Z][A-Z0-9_]{1,59}$")||
                string.IsNullOrWhiteSpace(name)||name.Length>200||description.Length>1500||
-               measure is not("debit" or "credit" or "net")||unit is not("CURRENCY" or "COUNT" or "PERCENT" or "DAYS"))
+               measure is not("debit" or "credit" or "net" or "quantity" or "inventory_value")||unit is not("CURRENCY" or "COUNT" or "PERCENT" or "DAYS")||\n               (measure=="quantity"&&unit!="COUNT")||(measure!="quantity"&&unit!="CURRENCY"))
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"kpi",["تعریف شاخص معتبر نیست."]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_MANAGE",ct))return Results.Forbid();
