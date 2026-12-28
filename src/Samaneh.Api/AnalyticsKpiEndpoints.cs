@@ -1,0 +1,127 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Npgsql;
+
+public static class AnalyticsKpiEndpoints
+{
+    public static void Map(WebApplication app)
+    {
+        var group=app.MapGroup("/api/companies/{companyId:guid}/analytics/kpis").RequireAuthorization();
+        group.MapGet("/",async Task<IResult>(Guid companyId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_READ",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("""
+                SELECT id,kpi_code,kpi_name,description,report_id,report_version_id,measure_code,unit_code,target_value,status
+                 FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c ORDER BY kpi_code
+                """,c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);
+            var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
+                while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
+                    reportId=r.GetGuid(4),reportVersionId=r.GetGuid(5),measure=r.GetString(6),unit=r.GetString(7),
+                    target=r.IsDBNull(8)?(decimal?)null:r.GetDecimal(8),status=r.GetString(9)});
+            await tx.CommitAsync(ct);return Results.Ok(rows);
+        });
+        group.MapPost("/",async Task<IResult>(Guid companyId,CreateAnalyticsKpi input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            var code=input.Code?.Trim().ToUpperInvariant();var name=input.Name?.Trim();var measure=input.Measure?.Trim().ToLowerInvariant();
+            var unit=input.Unit?.Trim().ToUpperInvariant()??"CURRENCY";var description=input.Description?.Trim()??"";
+            if(string.IsNullOrWhiteSpace(code)||!System.Text.RegularExpressions.Regex.IsMatch(code,"^[A-Z][A-Z0-9_]{1,59}$")||
+               string.IsNullOrWhiteSpace(name)||name.Length>200||description.Length>1500||
+               measure is not("debit" or "credit" or "net")||unit is not("CURRENCY" or "COUNT" or "PERCENT" or "DAYS"))
+                return Results.ValidationProblem(new Dictionary<string,string[]>{{"kpi",["تعریف شاخص معتبر نیست."]}});
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_MANAGE",ct))return Results.Forbid();
+            await using(var version=new NpgsqlCommand("""
+                SELECT 1 FROM analytics_report_versions v JOIN analytics_report_definitions d
+                 ON d.tenant_id=v.tenant_id AND d.company_id=v.company_id AND d.id=v.report_id
+                 WHERE v.tenant_id=@t AND v.company_id=@c AND v.report_id=@r AND v.id=@v
+                   AND v.status='PUBLISHED' AND d.status='ACTIVE'
+                """,c,tx)){
+                version.Parameters.AddWithValue("t",tenant);version.Parameters.AddWithValue("c",companyId);
+                version.Parameters.AddWithValue("r",input.ReportId);version.Parameters.AddWithValue("v",input.ReportVersionId);
+                if(await version.ExecuteScalarAsync(ct)is null)return Results.ValidationProblem(new Dictionary<string,string[]>{{"reportVersionId",["شاخص باید به نسخه منتشرشده گزارش فعال متصل باشد."]}});
+            }
+            var id=Guid.NewGuid();
+            try{
+                await using var cmd=new NpgsqlCommand("""
+                    INSERT INTO analytics_kpi_definitions(id,tenant_id,company_id,kpi_code,kpi_name,description,report_id,report_version_id,
+                     measure_code,unit_code,target_value,owner_user_id,created_by)
+                    VALUES(@id,@t,@c,@code,@name,@description,@report,@version,@measure,@unit,@target,@actor,@actor)
+                    """,c,tx);
+                cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);
+                cmd.Parameters.AddWithValue("code",code);cmd.Parameters.AddWithValue("name",name);cmd.Parameters.AddWithValue("description",description);
+                cmd.Parameters.AddWithValue("report",input.ReportId);cmd.Parameters.AddWithValue("version",input.ReportVersionId);
+                cmd.Parameters.AddWithValue("measure",measure!);cmd.Parameters.AddWithValue("unit",unit);
+                cmd.Parameters.AddWithValue("target",(object?)input.TargetValue??DBNull.Value);cmd.Parameters.AddWithValue("actor",actor);
+                await cmd.ExecuteNonQueryAsync(ct);
+            }catch(PostgresException ex)when(ex.SqlState==PostgresErrorCodes.UniqueViolation){return Results.Conflict(new{error="کد شاخص در این شرکت تکراری است."});}
+            await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_CREATED","ANALYTICS_KPI",id,new{code,name,measure,unit,input.ReportId,input.ReportVersionId},ct);
+            await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/analytics/kpis/{id}",new{id,code,name,measure,unit});
+        });
+        group.MapPost("/{kpiId:guid}/evaluate",async Task<IResult>(Guid companyId,Guid kpiId,EvaluateAnalyticsKpi input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            if(input.PeriodEnd<input.PeriodStart)return Results.BadRequest(new{error="بازه زمانی شاخص معتبر نیست."});
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_MANAGE",ct))return Results.Forbid();
+            string measure;
+            await using(var def=new NpgsqlCommand("SELECT measure_code FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@id AND status='ACTIVE'",c,tx)){
+                def.Parameters.AddWithValue("t",tenant);def.Parameters.AddWithValue("c",companyId);def.Parameters.AddWithValue("id",kpiId);
+                var value=await def.ExecuteScalarAsync(ct) as string;if(value is null)return Results.NotFound();measure=value;
+            }
+            decimal total=0m;
+            await using(var result=new NpgsqlCommand("""
+                SELECT x.result_json::text FROM analytics_report_runs r
+                JOIN analytics_report_run_results x ON x.tenant_id=r.tenant_id AND x.company_id=r.company_id AND x.run_id=r.id
+                JOIN analytics_kpi_definitions k ON k.tenant_id=r.tenant_id AND k.company_id=r.company_id
+                  AND k.report_id=r.report_id AND k.report_version_id=r.report_version_id
+                 WHERE r.tenant_id=@t AND r.company_id=@c AND r.id=@run AND k.id=@kpi AND r.status='SUCCEEDED'
+                """,c,tx)){
+                result.Parameters.AddWithValue("t",tenant);result.Parameters.AddWithValue("c",companyId);
+                result.Parameters.AddWithValue("run",input.ReportRunId);result.Parameters.AddWithValue("kpi",kpiId);
+                var json=await result.ExecuteScalarAsync(ct) as string;if(json is null)return Results.ValidationProblem(new Dictionary<string,string[]>{{"reportRunId",["اجرای موفق و متناظر با نسخه گزارش شاخص یافت نشد."]}});
+                using var doc=JsonDocument.Parse(json);
+                foreach(var row in doc.RootElement.EnumerateArray())if(row.TryGetProperty(measure,out var metric)&&metric.TryGetDecimal(out var amount))total+=amount;
+            }
+            var id=Guid.NewGuid();
+            await using(var insert=new NpgsqlCommand("""
+                INSERT INTO analytics_kpi_snapshots(id,tenant_id,company_id,kpi_id,report_run_id,period_start,period_end,value,target_value,recorded_by)
+                SELECT @id,@t,@c,k.id,@run,@start,@end,@value,k.target_value,@actor
+                 FROM analytics_kpi_definitions k WHERE k.tenant_id=@t AND k.company_id=@c AND k.id=@kpi
+                ON CONFLICT(tenant_id,company_id,kpi_id,report_run_id) DO NOTHING
+                """,c,tx)){
+                insert.Parameters.AddWithValue("id",id);insert.Parameters.AddWithValue("t",tenant);insert.Parameters.AddWithValue("c",companyId);
+                insert.Parameters.AddWithValue("run",input.ReportRunId);insert.Parameters.AddWithValue("start",input.PeriodStart);
+                insert.Parameters.AddWithValue("end",input.PeriodEnd);insert.Parameters.AddWithValue("value",total);
+                insert.Parameters.AddWithValue("actor",actor);insert.Parameters.AddWithValue("kpi",kpiId);
+                if(await insert.ExecuteNonQueryAsync(ct)==0)return Results.Conflict(new{error="این اجرای گزارش برای شاخص قبلاً ارزیابی شده است."});
+            }
+            await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_EVALUATED","ANALYTICS_KPI_SNAPSHOT",id,new{kpiId,input.ReportRunId,input.PeriodStart,input.PeriodEnd,value=total},ct);
+            await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/analytics/kpis/{kpiId}/snapshots/{id}",new{id,kpiId,value=total,input.PeriodStart,input.PeriodEnd});
+        });
+        group.MapGet("/{kpiId:guid}/snapshots",async Task<IResult>(Guid companyId,Guid kpiId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_READ",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("""
+                SELECT id,report_run_id,period_start,period_end,value,target_value,recorded_at
+                 FROM analytics_kpi_snapshots WHERE tenant_id=@t AND company_id=@c AND kpi_id=@k ORDER BY period_end DESC LIMIT 500
+                """,c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("k",kpiId);
+            var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
+                while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),reportRunId=r.GetGuid(1),periodStart=r.GetDateTime(2),periodEnd=r.GetDateTime(3),
+                    value=r.GetDecimal(4),target=r.IsDBNull(5)?(decimal?)null:r.GetDecimal(5),recordedAt=r.GetFieldValue<DateTimeOffset>(6)});
+            await tx.CommitAsync(ct);return Results.Ok(rows);
+        });
+    }
+    private static bool Identity(ClaimsPrincipal p,out Guid tenant,out Guid actor){tenant=Guid.Empty;actor=Guid.Empty;return Guid.TryParse(p.FindFirst("tenant_id")?.Value,out tenant)&&Guid.TryParse(p.FindFirst("sub")?.Value??p.FindFirst(ClaimTypes.NameIdentifier)?.Value,out actor);}
+    private static async Task SetTenant(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,CancellationToken ct){await using var cmd=new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,true)",c,tx);cmd.Parameters.AddWithValue("tenant",tenant.ToString());await cmd.ExecuteNonQueryAsync(ct);}
+    private static async Task Audit(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,string type,string entity,Guid id,object payload,CancellationToken ct){
+        await using var cmd=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@actor,@type,@entity,@id,@payload::jsonb)",c,tx);
+        cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("actor",actor);
+        cmd.Parameters.AddWithValue("type",type);cmd.Parameters.AddWithValue("entity",entity);cmd.Parameters.AddWithValue("id",id);
+        cmd.Parameters.AddWithValue("payload",JsonSerializer.Serialize(payload));await cmd.ExecuteNonQueryAsync(ct);
+    }
+}
+public sealed record CreateAnalyticsKpi(string? Code,string? Name,string? Description,Guid ReportId,Guid ReportVersionId,string? Measure,string? Unit,decimal? TargetValue);
+public sealed record EvaluateAnalyticsKpi(Guid ReportRunId,DateOnly PeriodStart,DateOnly PeriodEnd);
