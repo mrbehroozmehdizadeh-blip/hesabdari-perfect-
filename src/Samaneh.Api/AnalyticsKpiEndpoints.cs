@@ -11,11 +11,19 @@ public static class AnalyticsKpiEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_READ",ct))return Results.Forbid();
+            var canConfidential=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CONFIDENTIAL_READ",ct);
+            var canRestricted=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RESTRICTED_READ",ct);
             await using var cmd=new NpgsqlCommand("""
-                SELECT id,kpi_code,kpi_name,description,report_id,report_version_id,measure_code,unit_code,target_value,status
-                 FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c ORDER BY kpi_code
+                SELECT k.id,k.kpi_code,k.kpi_name,k.description,k.report_id,k.report_version_id,k.measure_code,k.unit_code,k.target_value,k.status
+                 FROM analytics_kpi_definitions k JOIN analytics_report_definitions d
+                  ON d.tenant_id=k.tenant_id AND d.company_id=k.company_id AND d.id=k.report_id
+                 WHERE k.tenant_id=@t AND k.company_id=@c
+                   AND (d.sensitivity IN ('PUBLIC','INTERNAL') OR (d.sensitivity='CONFIDENTIAL' AND @confidential)
+                        OR (d.sensitivity='RESTRICTED' AND @restricted))
+                 ORDER BY k.kpi_code
                 """,c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);
+            cmd.Parameters.AddWithValue("confidential",canConfidential);cmd.Parameters.AddWithValue("restricted",canRestricted);
             var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
                 while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
                     reportId=r.GetGuid(4),reportVersionId=r.GetGuid(5),measure=r.GetString(6),unit=r.GetString(7),
@@ -32,6 +40,7 @@ public static class AnalyticsKpiEndpoints
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"kpi",["تعریف شاخص معتبر نیست."]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_MANAGE",ct))return Results.Forbid();
+            if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,input.ReportId,ct))return Results.Forbid();
             await using(var version=new NpgsqlCommand("""
                 SELECT 1 FROM analytics_report_versions v JOIN analytics_report_definitions d
                  ON d.tenant_id=v.tenant_id AND d.company_id=v.company_id AND d.id=v.report_id
@@ -66,11 +75,14 @@ public static class AnalyticsKpiEndpoints
             if(input.PeriodEnd<input.PeriodStart)return Results.BadRequest(new{error="بازه زمانی شاخص معتبر نیست."});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_MANAGE",ct))return Results.Forbid();
-            string measure;
-            await using(var def=new NpgsqlCommand("SELECT measure_code FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@id AND status='ACTIVE'",c,tx)){
+            string measure;Guid sourceReportId;
+            await using(var def=new NpgsqlCommand("SELECT measure_code,report_id FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@id AND status='ACTIVE'",c,tx)){
                 def.Parameters.AddWithValue("t",tenant);def.Parameters.AddWithValue("c",companyId);def.Parameters.AddWithValue("id",kpiId);
-                var value=await def.ExecuteScalarAsync(ct) as string;if(value is null)return Results.NotFound();measure=value;
+                await using var reader=await def.ExecuteReaderAsync(ct);
+                if(!await reader.ReadAsync(ct))return Results.NotFound();
+                measure=reader.GetString(0);sourceReportId=reader.GetGuid(1);await reader.CloseAsync();
             }
+            if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,sourceReportId,ct))return Results.Forbid();
             decimal total=0m;
             await using(var result=new NpgsqlCommand("""
                 SELECT x.result_json::text,r.parameters::text FROM analytics_report_runs r
@@ -139,6 +151,12 @@ public static class AnalyticsKpiEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_READ",ct))return Results.Forbid();
+            Guid sourceReportId;
+            await using(var source=new NpgsqlCommand("SELECT report_id FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@k",c,tx)){
+                source.Parameters.AddWithValue("t",tenant);source.Parameters.AddWithValue("c",companyId);source.Parameters.AddWithValue("k",kpiId);
+                var value=await source.ExecuteScalarAsync(ct);if(value is not Guid id)return Results.NotFound();sourceReportId=id;
+            }
+            if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,sourceReportId,ct))return Results.Forbid();
             await using var cmd=new NpgsqlCommand("""
                 SELECT id,report_run_id,period_start,period_end,value,target_value,recorded_at
                  FROM analytics_kpi_snapshots WHERE tenant_id=@t AND company_id=@c AND kpi_id=@k ORDER BY period_end DESC LIMIT 500
