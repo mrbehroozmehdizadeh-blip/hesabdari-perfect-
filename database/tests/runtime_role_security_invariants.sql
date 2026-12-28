@@ -80,6 +80,13 @@ BEGIN
                OR has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'DELETE') THEN
                 RAISE EXCEPTION 'Append-only SELECT/INSERT grants are incorrect for public.%',tenant_table.relname;
             END IF;
+        ELSIF tenant_table.relname IN ('crm_service_cases') THEN
+            IF NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'SELECT')
+               OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'INSERT')
+               OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'UPDATE')
+               OR has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'DELETE') THEN
+                RAISE EXCEPTION 'Protected business record grants are incorrect for public.%',tenant_table.relname;
+            END IF;
         ELSE
             IF NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'SELECT')
                OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'INSERT')
