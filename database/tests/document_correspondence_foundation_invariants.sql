@@ -4,7 +4,7 @@ DO $$
 DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid();
  partner uuid:=gen_random_uuid(); doc uuid:=gen_random_uuid(); ver uuid:=gen_random_uuid();
- corr uuid:=gen_random_uuid(); blocked boolean:=false; other_tenant uuid:=gen_random_uuid();
+ corr uuid:=gen_random_uuid(); blocked boolean:=false;
 BEGIN
  INSERT INTO tenants(id,tenant_code,display_name) VALUES(t,'DOC-'||replace(t::text,'-',''),'Document test');
  PERFORM set_config('app.tenant_id',t::text,true);
@@ -37,12 +37,19 @@ BEGIN
     OR NOT EXISTS(SELECT 1 FROM business_correspondence_history WHERE tenant_id=t AND company_id=c AND correspondence_id=corr) THEN
   RAISE EXCEPTION 'Document or correspondence workflow records were not persisted';
  END IF;
- PERFORM set_config('app.tenant_id',other_tenant::text,true);
- IF EXISTS(SELECT 1 FROM business_documents WHERE tenant_id=t)
-    OR EXISTS(SELECT 1 FROM business_document_versions WHERE tenant_id=t)
-    OR EXISTS(SELECT 1 FROM business_correspondence WHERE tenant_id=t)
-    OR EXISTS(SELECT 1 FROM business_correspondence_history WHERE tenant_id=t) THEN
+ PERFORM set_config('app.test_document_tenant',t::text,true);
+END $;
+
+SET LOCAL ROLE samaneh_runtime;
+SELECT set_config('app.tenant_id','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',true);
+DO $
+BEGIN
+ IF EXISTS(SELECT 1 FROM business_documents WHERE tenant_id=current_setting('app.test_document_tenant')::uuid)
+    OR EXISTS(SELECT 1 FROM business_document_versions WHERE tenant_id=current_setting('app.test_document_tenant')::uuid)
+    OR EXISTS(SELECT 1 FROM business_correspondence WHERE tenant_id=current_setting('app.test_document_tenant')::uuid)
+    OR EXISTS(SELECT 1 FROM business_correspondence_history WHERE tenant_id=current_setting('app.test_document_tenant')::uuid) THEN
   RAISE EXCEPTION 'Document or correspondence tenant isolation leaked data';
  END IF;
-END $$;
+END $;
+RESET ROLE;
 ROLLBACK;
