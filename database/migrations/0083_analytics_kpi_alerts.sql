@@ -69,4 +69,29 @@ BEGIN
 END $analytics_alert_rls$;
 GRANT SELECT,INSERT,UPDATE ON TABLE analytics_kpi_alert_rules,analytics_kpi_alert_events TO samaneh_runtime;
 GRANT SELECT,INSERT ON TABLE analytics_kpi_alert_history TO samaneh_runtime;
+CREATE OR REPLACE FUNCTION guard_analytics_kpi_alert_event()
+RETURNS trigger LANGUAGE plpgsql AS $alert_guard$
+BEGIN
+ IF NEW.tenant_id<>OLD.tenant_id OR NEW.company_id<>OLD.company_id OR NEW.rule_id<>OLD.rule_id
+  OR NEW.kpi_id<>OLD.kpi_id OR NEW.snapshot_id<>OLD.snapshot_id OR NEW.observed_value<>OLD.observed_value
+  OR NEW.threshold_value<>OLD.threshold_value OR NEW.severity<>OLD.severity OR NEW.triggered_at<>OLD.triggered_at THEN
+  RAISE EXCEPTION 'KPI alert event identity and evidence are immutable';
+ END IF;
+ IF NOT ((OLD.status='OPEN' AND NEW.status='ACKNOWLEDGED') OR
+         (OLD.status='ACKNOWLEDGED' AND NEW.status='CLOSED')) THEN
+  RAISE EXCEPTION 'Invalid KPI alert event transition';
+ END IF;
+ RETURN NEW;
+END;
+$alert_guard$;
+CREATE TRIGGER trg_guard_analytics_kpi_alert_event BEFORE UPDATE ON analytics_kpi_alert_events
+ FOR EACH ROW EXECUTE FUNCTION guard_analytics_kpi_alert_event();
+CREATE OR REPLACE FUNCTION reject_immutable_kpi_alert_history()
+RETURNS trigger LANGUAGE plpgsql AS $alert_history$
+BEGIN
+ RAISE EXCEPTION 'KPI alert history is immutable';
+END;
+$alert_history$;
+CREATE TRIGGER trg_analytics_kpi_alert_history_immutable BEFORE UPDATE OR DELETE ON analytics_kpi_alert_history
+ FOR EACH ROW EXECUTE FUNCTION reject_immutable_kpi_alert_history();
 COMMIT;
