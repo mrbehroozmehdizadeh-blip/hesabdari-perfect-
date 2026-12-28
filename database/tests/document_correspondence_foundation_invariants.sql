@@ -1,6 +1,6 @@
 -- Rollback-only document registry, immutable version and correspondence workflow invariants.
 BEGIN;
-DO $$$
+DO $$
 DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid();
  partner uuid:=gen_random_uuid(); doc uuid:=gen_random_uuid(); ver uuid:=gen_random_uuid();
