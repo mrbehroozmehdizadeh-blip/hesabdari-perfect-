@@ -37,9 +37,11 @@ public static class AnalyticsKpiEndpoints
                  ON d.tenant_id=v.tenant_id AND d.company_id=v.company_id AND d.id=v.report_id
                  WHERE v.tenant_id=@t AND v.company_id=@c AND v.report_id=@r AND v.id=@v
                    AND v.status='PUBLISHED' AND d.status='ACTIVE'
+                   AND v.query_spec->'measures' ? @measure
                 """,c,tx)){
                 version.Parameters.AddWithValue("t",tenant);version.Parameters.AddWithValue("c",companyId);
                 version.Parameters.AddWithValue("r",input.ReportId);version.Parameters.AddWithValue("v",input.ReportVersionId);
+                version.Parameters.AddWithValue("measure",measure);
                 if(await version.ExecuteScalarAsync(ct)is null)return Results.ValidationProblem(new Dictionary<string,string[]>{{"reportVersionId",["شاخص باید به نسخه منتشرشده گزارش فعال متصل باشد."]}});
             }
             var id=Guid.NewGuid();
@@ -71,7 +73,7 @@ public static class AnalyticsKpiEndpoints
             }
             decimal total=0m;
             await using(var result=new NpgsqlCommand("""
-                SELECT x.result_json::text FROM analytics_report_runs r
+                SELECT x.result_json::text,r.parameters::text FROM analytics_report_runs r
                 JOIN analytics_report_run_results x ON x.tenant_id=r.tenant_id AND x.company_id=r.company_id AND x.run_id=r.id
                 JOIN analytics_kpi_definitions k ON k.tenant_id=r.tenant_id AND k.company_id=r.company_id
                   AND k.report_id=r.report_id AND k.report_version_id=r.report_version_id
@@ -79,7 +81,13 @@ public static class AnalyticsKpiEndpoints
                 """,c,tx)){
                 result.Parameters.AddWithValue("t",tenant);result.Parameters.AddWithValue("c",companyId);
                 result.Parameters.AddWithValue("run",input.ReportRunId);result.Parameters.AddWithValue("kpi",kpiId);
-                var json=await result.ExecuteScalarAsync(ct) as string;if(json is null)return Results.ValidationProblem(new Dictionary<string,string[]>{{"reportRunId",["اجرای موفق و متناظر با نسخه گزارش شاخص یافت نشد."]}});
+                await using var reader=await result.ExecuteReaderAsync(ct);
+                if(!await reader.ReadAsync(ct))return Results.ValidationProblem(new Dictionary<string,string[]>{{"reportRunId",["اجرای موفق و متناظر با نسخه گزارش شاخص یافت نشد."]}});
+                var json=reader.GetString(0);var runParameters=reader.GetString(1);await reader.CloseAsync();
+                using(var parameters=JsonDocument.Parse(runParameters)){
+                    if(!parameters.RootElement.TryGetProperty("asOfDate",out var date)||date.GetString()!=input.PeriodEnd.ToString("yyyy-MM-dd"))
+                        return Results.ValidationProblem(new Dictionary<string,string[]>{{"periodEnd",["تاریخ پایان دوره شاخص باید با تاریخ مبنای اجرای گزارش برابر باشد."]}});
+                }
                 using var doc=JsonDocument.Parse(json);
                 foreach(var row in doc.RootElement.EnumerateArray())if(row.TryGetProperty(measure,out var metric)&&metric.TryGetDecimal(out var amount))total+=amount;
             }
