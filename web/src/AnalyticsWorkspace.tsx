@@ -22,6 +22,7 @@ export default function AnalyticsWorkspace(){
  const [reportName,setReportName]=useState("تراز دفتر کل");
  const [reportSource,setReportSource]=useState<"general_ledger"|"inventory_movements"|"payroll_summary"|"invoice_aging">("general_ledger");
  const [asOfDate,setAsOfDate]=useState("2026-12-31");
+ const [currencyCode,setCurrencyCode]=useState("IRR");
  const [run,setRun]=useState<ReportRun|null>(null);
  const [result,setResult]=useState<Record<string,unknown>[]|null>(null);
  const [kpis,setKpis]=useState<Kpi[]>([]);
@@ -98,7 +99,7 @@ export default function AnalyticsWorkspace(){
      :reportSource==="inventory_movements"
       ?{source:"inventory_movements",dimensions:["item","warehouse"],measures:["quantity","inventory_value"]}
       :reportSource==="payroll_summary"?{source:"payroll_summary",dimensions:["period","currency"],measures:["gross_earnings","employee_deductions","income_tax","employer_contributions","net_pay","employee_count"]}:{source:"invoice_aging",dimensions:["invoice_type","currency","aging_bucket"],measures:["invoice_count","invoiced_amount","settled_amount","outstanding_amount","overdue_amount"]},
-    parameterSchema:{asOfDate:{type:"date",required:true}},
+    parameterSchema:reportSource==="invoice_aging"?{asOfDate:{type:"date",required:true},currencyCode:{type:"string",required:true}}:{asOfDate:{type:"date",required:true}},
     outputSchema:reportSource==="general_ledger"
      ?{columns:["accountCode","accountName","debit","credit","net"]}
      :reportSource==="inventory_movements"
@@ -119,7 +120,7 @@ export default function AnalyticsWorkspace(){
  async function runReport(){
   if(!selectedReport)return;
   await action(async()=>{
-   const r=await api<ReportRun>(base+"/reports/"+selectedReport+"/runs",{method:"POST",body:JSON.stringify({parameters:{asOfDate}})});
+   const r=await api<ReportRun>(base+"/reports/"+selectedReport+"/runs",{method:"POST",body:JSON.stringify({parameters:reportSource==="invoice_aging"?{asOfDate,currencyCode}:{asOfDate}})});
    setRun(r);setResult(null);
    if(r.status==="SUCCEEDED"){
     const rows=await api<Record<string,unknown>[]>(base+"/reports/runs/"+r.id+"/result");setResult(rows);
@@ -212,7 +213,7 @@ export default function AnalyticsWorkspace(){
    setDashboardView(current);setDashboardResult(null);
    const reportWidget=current.widgets.find(w=>w.type==="report");
    if(reportWidget){
-    const execution=await api<ReportRun>(base+"/reports/"+reportWidget.id+"/runs",{method:"POST",body:JSON.stringify({parameters:{asOfDate}})});
+    const execution=await api<ReportRun>(base+"/reports/"+reportWidget.id+"/runs",{method:"POST",body:JSON.stringify({parameters:reportSource==="invoice_aging"?{asOfDate,currencyCode}:{asOfDate}})});
     if(execution.status!=="SUCCEEDED")throw new Error("اجرای ابزارک گزارش داشبورد موفق نبود.");
     setDashboardResult(await api<Record<string,unknown>[]>(base+"/reports/runs/"+execution.id+"/result"));
    }
@@ -239,6 +240,7 @@ export default function AnalyticsWorkspace(){
     <label>نسخه<select value={selectedVersion} onChange={e=>setSelectedVersion(e.target.value)}><option value="">انتخاب نسخه</option>{versions.map(v=><option key={v.id} value={v.id}>نسخه {v.version} · {v.status}</option>)}</select></label>
     <div className="analytics-actions"><button className="secondary-button" disabled={!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="DRAFT"} onClick={publishVersion}>انتشار نسخه</button></div>
     <label>تاریخ مبنا<input type="date" value={asOfDate} onChange={e=>setAsOfDate(e.target.value)}/></label>
+    {reportSource==="invoice_aging"&&<label>کد ارز گزارش<input value={currencyCode} onChange={e=>setCurrencyCode(e.target.value.toUpperCase().slice(0,3))} maxLength={3} dir="ltr" placeholder="IRR"/></label>}
     <div className="analytics-actions"><button className="primary-button" disabled={!selectedReport||!selectedVersion||busy||versions.find(v=>v.id===selectedVersion)?.status!=="PUBLISHED"} onClick={runReport}>اجرای گزارش</button><button className="secondary-button" disabled={!run||run.status!=="SUCCEEDED"||busy} onClick={downloadCsv}>خروجی CSV</button><button className="secondary-button" disabled={!run||run.status!=="SUCCEEDED"||busy} onClick={downloadXlsx}>خروجی Excel</button></div>
     {run&&<p className="account-footnote">آخرین اجرا: {run.status} · شناسه: <code>{run.id}</code></p>}
     {result&&<div className="table-wrap"><table className="ledger-table"><thead><tr>{Object.keys(result[0]??{}).map(k=><th key={k}>{k}</th>)}</tr></thead><tbody>{result.slice(0,100).map((row,i)=><tr key={i}>{Object.keys(result[0]??{}).map(k=><td key={k}>{String(row[k]??"—")}</td>)}</tr>)}</tbody></table>{result.length>100&&<p className="account-footnote">نمایش ۱۰۰ ردیف نخست؛ فایل CSV شامل کل نتیجه است.</p>}</div>}
