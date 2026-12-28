@@ -29,7 +29,7 @@ BEGIN
  INSERT INTO analytics_dashboards(id,tenant_id,company_id,dashboard_code,dashboard_name,owner_user_id,created_by)
  VALUES(dashboard,t,c,'FINANCE_OVERVIEW','Finance overview',actor,actor);
  INSERT INTO analytics_dashboard_versions(id,tenant_id,company_id,dashboard_id,version_number,layout_spec,widget_spec,created_by)
- VALUES(dashboard_version,t,c,dashboard,1,'{"columns":12}','[{"type":"report","reportId":"' || report::text || '"}]',actor);
+ VALUES(dashboard_version,t,c,dashboard,1,'{"columns":12}',jsonb_build_array(jsonb_build_object('type','report','reportId',report::text)),actor);
  UPDATE analytics_dashboard_versions SET status='PUBLISHED',published_by=actor,published_at=now() WHERE id=dashboard_version;
  UPDATE analytics_dashboards SET status='ACTIVE',current_version=1 WHERE id=dashboard;
  BEGIN
