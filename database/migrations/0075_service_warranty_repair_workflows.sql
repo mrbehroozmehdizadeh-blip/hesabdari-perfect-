@@ -147,15 +147,52 @@ END $$;
 CREATE TRIGGER trg_service_work_order_transition BEFORE UPDATE ON service_repair_work_orders
  FOR EACH ROW EXECUTE FUNCTION guard_service_work_order_transition();
 
-DO $$
+
+CREATE TABLE service_warranty_claim_history(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ tenant_id uuid NOT NULL, company_id uuid NOT NULL, claim_id uuid NOT NULL,
+ from_status varchar(18), to_status varchar(18) NOT NULL, note varchar(2000) NOT NULL DEFAULT '',
+ changed_by uuid NOT NULL, changed_at timestamptz NOT NULL DEFAULT now(),
+ CONSTRAINT fk_service_warranty_history_claim FOREIGN KEY(tenant_id,company_id,claim_id) REFERENCES service_warranty_claims(tenant_id,company_id,id),
+ CONSTRAINT ck_service_warranty_history_to CHECK(to_status IN('SUBMITTED','UNDER_REVIEW','APPROVED','REJECTED','FULFILLED','CANCELLED')),
+ CONSTRAINT ck_service_warranty_history_from CHECK(from_status IS NULL OR from_status IN('SUBMITTED','UNDER_REVIEW','APPROVED','REJECTED','FULFILLED','CANCELLED'))
+);
+CREATE INDEX ix_service_warranty_history_claim ON service_warranty_claim_history(tenant_id,company_id,claim_id,changed_at DESC);
+
+CREATE TABLE service_work_order_history(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ tenant_id uuid NOT NULL, company_id uuid NOT NULL, work_order_id uuid NOT NULL,
+ from_status varchar(18), to_status varchar(18) NOT NULL, note varchar(2000) NOT NULL DEFAULT '',
+ changed_by uuid NOT NULL, changed_at timestamptz NOT NULL DEFAULT now(),
+ CONSTRAINT fk_service_work_history_order FOREIGN KEY(tenant_id,company_id,work_order_id) REFERENCES service_repair_work_orders(tenant_id,company_id,id),
+ CONSTRAINT ck_service_work_history_to CHECK(to_status IN('OPEN','ASSIGNED','IN_PROGRESS','WAITING_PARTS','COMPLETED','CANCELLED')),
+ CONSTRAINT ck_service_work_history_from CHECK(from_status IS NULL OR from_status IN('OPEN','ASSIGNED','IN_PROGRESS','WAITING_PARTS','COMPLETED','CANCELLED'))
+);
+CREATE INDEX ix_service_work_history_order ON service_work_order_history(tenant_id,company_id,work_order_id,changed_at DESC);
+
+CREATE OR REPLACE FUNCTION prevent_service_history_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+ RAISE EXCEPTION 'Service workflow history is append-only';
+END $;
+CREATE TRIGGER trg_service_warranty_history_immutable BEFORE UPDATE OR DELETE ON service_warranty_claim_history
+ FOR EACH ROW EXECUTE FUNCTION prevent_service_history_mutation();
+CREATE TRIGGER trg_service_work_history_immutable BEFORE UPDATE OR DELETE ON service_work_order_history
+ FOR EACH ROW EXECUTE FUNCTION prevent_service_history_mutation();
+CREATE TRIGGER trg_service_work_parts_immutable BEFORE UPDATE OR DELETE ON service_work_order_parts
+ FOR EACH ROW EXECUTE FUNCTION prevent_service_history_mutation();
+CREATE TRIGGER trg_service_field_visits_immutable BEFORE UPDATE OR DELETE ON service_field_visits
+ FOR EACH ROW EXECUTE FUNCTION prevent_service_history_mutation();
+
+DO $
 DECLARE t text;
 BEGIN
- FOREACH t IN ARRAY ARRAY['service_registered_assets','service_warranty_claims','service_repair_work_orders','service_work_order_tasks','service_work_order_parts','service_field_visits'] LOOP
+ FOREACH t IN ARRAY ARRAY['service_registered_assets','service_warranty_claims','service_repair_work_orders','service_work_order_tasks','service_work_order_parts','service_field_visits','service_warranty_claim_history','service_work_order_history'] LOOP
   EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
   EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
   EXECUTE format('CREATE POLICY %I ON %I USING(tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK(tenant_id=nullif(current_setting(''app.tenant_id'',true),'''')::uuid)','tenant_isolation_'||t,t);
  END LOOP;
 END $$;
 GRANT SELECT,INSERT,UPDATE ON TABLE service_registered_assets,service_warranty_claims,service_repair_work_orders,service_work_order_tasks TO samaneh_runtime;
-GRANT SELECT,INSERT ON TABLE service_work_order_parts,service_field_visits TO samaneh_runtime;
+GRANT SELECT,INSERT ON TABLE service_work_order_parts,service_field_visits,service_warranty_claim_history,service_work_order_history TO samaneh_runtime;
 COMMIT;
