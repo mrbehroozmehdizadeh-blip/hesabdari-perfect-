@@ -1,5 +1,6 @@
 -- Stage 8: rule-based KPI thresholds and auditable alert lifecycle.
 BEGIN;
+ALTER TABLE analytics_kpi_snapshots ADD CONSTRAINT uq_analytics_kpi_snapshot_id UNIQUE(tenant_id,company_id,id);
 INSERT INTO authorization_permissions(permission_code,description) VALUES
  ('ANALYTICS_KPI_ALERT_READ','مشاهده هشدارهای شاخص‌های کلیدی'),
  ('ANALYTICS_KPI_ALERT_MANAGE','تعریف قاعده و رسیدگی به هشدارهای شاخص')
@@ -48,6 +49,7 @@ CREATE TABLE analytics_kpi_alert_events(
  CONSTRAINT ck_analytics_kpi_alert_event_closed CHECK((status='CLOSED' AND closed_by IS NOT NULL AND closed_at IS NOT NULL)
   OR (status<>'CLOSED' AND closed_by IS NULL AND closed_at IS NULL))
 );
+ALTER TABLE analytics_kpi_alert_events ADD CONSTRAINT uq_analytics_kpi_alert_event_id UNIQUE(tenant_id,company_id,id);
 CREATE INDEX ix_analytics_kpi_alert_events ON analytics_kpi_alert_events(tenant_id,company_id,status,triggered_at DESC);
 
 CREATE TABLE analytics_kpi_alert_history(
