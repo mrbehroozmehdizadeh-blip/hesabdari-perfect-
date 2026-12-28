@@ -192,6 +192,7 @@ public static class AnalyticsReportEndpoints
             await using(var timeout=new NpgsqlCommand("SET LOCAL statement_timeout='15000'",c,tx))await timeout.ExecuteNonQueryAsync(ct);
             await using(var savepoint=new NpgsqlCommand("SAVEPOINT analytics_report_execution",c,tx))await savepoint.ExecuteNonQueryAsync(ct);
             var rows=new List<Dictionary<string,object?>>();
+            var succeeded=false;
             try{
                 var sql=includeAccount?"""
                     SELECT a.account_code,a.account_name,COALESCE(sum(gl.debit_amount),0),COALESCE(sum(gl.credit_amount),0),
@@ -234,6 +235,7 @@ public static class AnalyticsReportEndpoints
                 complete.Parameters.AddWithValue("key","db://analytics_report_run_results/"+id);complete.Parameters.AddWithValue("count",rows.Count);
                 complete.Parameters.AddWithValue("t",tenant);complete.Parameters.AddWithValue("c",companyId);complete.Parameters.AddWithValue("id",id);
                 await complete.ExecuteNonQueryAsync(ct);
+                succeeded=true;
             }catch(Exception ex) when(ex is NpgsqlException || ex is InvalidOperationException){
                 await using(var rollback=new NpgsqlCommand("ROLLBACK TO SAVEPOINT analytics_report_execution",c,tx))await rollback.ExecuteNonQueryAsync(ct);
                 var error=ex is InvalidOperationException&&ex.Message=="REPORT_ROW_LIMIT"?"REPORT_ROW_LIMIT":"REPORT_QUERY_FAILED";
@@ -246,9 +248,25 @@ public static class AnalyticsReportEndpoints
             }
             await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_REPORT_RUN_FINISHED","ANALYTICS_REPORT_RUN",id,new{reportId,versionId,rowCount=rows.Count},ct);
             await tx.CommitAsync(ct);
-            var status=rows.Count>0||await RunSucceeded(ds,tenant,companyId,id,ct)?"SUCCEEDED":"FAILED";
+            var status=succeeded?"SUCCEEDED":"FAILED";
             return Results.Ok(new{id,reportId,versionId,status,rowCount=status=="SUCCEEDED"?rows.Count:(int?)null,
                 resultUrl=status=="SUCCEEDED"?$"/api/companies/{companyId}/analytics/reports/runs/{id}/result":null});
+        });
+
+        group.MapGet("/runs/{runId:guid}/result", async Task<IResult> (Guid companyId, Guid runId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
+        {
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("""
+                SELECT r.result_json::text FROM analytics_report_run_results r
+                JOIN analytics_report_runs x ON x.tenant_id=r.tenant_id AND x.company_id=r.company_id AND x.id=r.run_id
+                 WHERE r.tenant_id=@t AND r.company_id=@c AND r.run_id=@id AND x.status='SUCCEEDED'
+                """,c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",runId);
+            var result=await cmd.ExecuteScalarAsync(ct) as string;
+            await tx.CommitAsync(ct);
+            return result is null?Results.NotFound():Results.Content(result,"application/json");
         });
 
         group.MapGet("/runs/{runId:guid}", async Task<IResult> (Guid companyId, Guid runId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
@@ -285,6 +303,19 @@ public static class AnalyticsReportEndpoints
         {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست.";return false;}
         if(spec.EnumerateObject().Any(p=>p.Name is not ("source" or "dimensions" or "measures")))
         {error="ویژگی ناشناخته در مشخصات گزارش مجاز نیست.";return false;}
+        return true;
+    }
+    private static bool ValidateSchemas(JsonElement parameters,JsonElement output,out string? error)
+    {
+        error=null;
+        if(parameters.ValueKind!=JsonValueKind.Object||parameters.EnumerateObject().Count()!=1||
+           !parameters.TryGetProperty("asOfDate",out var date)||date.ValueKind!=JsonValueKind.Object||
+           !date.TryGetProperty("type",out var type)||type.ValueKind!=JsonValueKind.String||type.GetString()!="date"||
+           !date.TryGetProperty("required",out var required)||required.ValueKind!=JsonValueKind.True||
+           output.ValueKind!=JsonValueKind.Object||!output.TryGetProperty("columns",out var columns)||columns.ValueKind!=JsonValueKind.Array||
+           columns.GetArrayLength()==0||columns.GetArrayLength()>5||
+           columns.EnumerateArray().Any(x=>x.ValueKind!=JsonValueKind.String||!new[]{"accountCode","accountName","debit","credit","net"}.Contains(x.GetString())))
+        {error="در نسخه فعلی، پارامتر الزامی asOfDate و ستون‌های خروجی دفتر کل باید مطابق فهرست مجاز تعریف شوند.";return false;}
         return true;
     }
     private static bool ValidateRunParameters(JsonElement schema,JsonElement values,out string? error)
