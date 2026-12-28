@@ -1,65 +1,34 @@
-# Stage 8 — Reporting, business intelligence and intelligent analysis
+# مرحله ۸ — گزارش‌گیری، هوش تجاری و تحلیل مدیریتی
 
-## Scope and guardrails
-Stage 8 builds governed reporting on top of authoritative operational and ledger data. Reports must never become a second source of accounting truth. Financial reports must reconcile to posted journal lines and respect period locks, company scope, tenant scope, and row-level access.
+## معماری و کنترل‌های مشترک
+- داده‌های گزارش از منابع عملیاتی و دفتر کل خوانده می‌شوند؛ موتور گزارش‌گیری مرجع ثبت حسابداری نیست و اجازه ثبت سند یا تغییر داده عملیاتی ندارد.
+- تمام داده‌ها در محدوده tenant و شرکت قرار دارند و جدول‌های تحلیلی دارای RLS اجباری و مجوزهای حداقل دسترسی هستند.
+- سطح محرمانگی گزارش (PUBLIC، INTERNAL، CONFIDENTIAL، RESTRICTED) در API نیز اعمال می‌شود: مشاهده کاتالوگ، نسخه‌ها، اجرا، نتیجه، خروجی، شاخص، هشدار و داشبورد وابسته به منبع گزارش، از مجوز متناسب عبور می‌کند.
+- مشخصات گزارش فقط JSON ساختاریافته و فهرست مجاز منبع/ابعاد/سنجه را می‌پذیرد؛ SQL دلخواه، نام جدول/ستون دلخواه و قطعه SQL کاربر پذیرفته نمی‌شود.
 
-## Batch 1 — Governed report catalog foundation (implemented as schema)
-- Tenant/company-scoped report definitions with stable report codes, category, sensitivity, owner and lifecycle.
-- Immutable report versions with JSON query specifications, parameter schemas and output schemas.
-- Report execution registry with queued/running/succeeded/failed/cancelled lifecycle, parameter snapshots and result-storage references.
-- Published report versions are immutable; execution request fields are immutable; invalid lifecycle reversals are rejected.
-- Forced row-level security and restricted runtime grants apply to every analytics table.
+## قابلیت‌های پیاده‌سازی‌شده در شاخه
+1. **کاتالوگ گزارش و نسخه‌بندی:** تعریف گزارش با کد یکتا، طبقه‌بندی، مالک و سطح محرمانگی؛ ساخت نسخه پیش‌نویس؛ انتشار نسخه تغییرناپذیر و ثبت عامل/زمان انتشار.
+2. **موتور امن اولیه:** منبع دفتر کل با گروه‌بندی حساب و سنجه‌های بدهکار، بستانکار و خالص؛ SQL ثابت و پارامتری؛ تاریخ مبنا الزامی؛ مهلت اجرای پایگاه داده ۱۵ ثانیه و سقف ۱۰۰۰ ردیف.
+3. **اجرای گزارش و نتیجه:** ثبت چرخه اجرای گزارش و رویداد حسابرسی؛ ذخیره نتیجه در جدول append-only با RLS؛ API مجاز برای مشاهده نتیجه و وضعیت اجرا.
+4. **خروجی:** فایل CSV با UTF-8 و خنثی‌سازی مقادیر متنی فرمول‌مانند؛ فایل XLSX بومی با سلول‌های متنی/عددی.
+5. **شاخص‌های کلیدی عملکرد (KPI):** تعریف شاخص متصل به نسخه دقیق گزارش منتشرشده و سنجه موجود در آن؛ ارزیابی فقط بر مبنای اجرای موفق متناظر؛ تطبیق تاریخ پایان دوره با تاریخ مبنای گزارش؛ snapshot غیرقابل‌تغییر.
+6. **هشدارهای شاخص:** قاعده آستانه‌ای بالاتر/پایین‌تر با شدت؛ ایجاد رویداد هشدار مستند به snapshot؛ گردش OPEN → ACKNOWLEDGED → CLOSED و تاریخچه append-only.
+7. **داشبورد:** تعریف و نسخه‌بندی داشبورد؛ ابزارک متصل به گزارش یا KPI فعال همان شرکت؛ انتشار نسخه تغییرناپذیر؛ بررسی مجوز محرمانگی منبع در زمان انتشار و نمایش.
+8. **تحلیل روند:** تجمیع ماهانه دفتر کل تا سه سال، همراه با درصد تغییر ماهانه و مدیریت حالت ماه مبنا/مخرج صفر.
+9. **امنیت سطح محرمانگی:** مجوز مستقل برای گزارش محرمانه و خیلی محرمانه؛ مدیر مالی به هر دو سطح، حسابدار به سطح محرمانه و نقش مشاهده‌گر فقط به عمومی/داخلی دسترسی دارد. همین کنترل در KPI، هشدارها و داشبوردهای وابسته نیز اعمال می‌شود.
 
-## Batch 2 — Safe query planner and approved data source (implemented, intentionally narrow)
-- The API accepts only a structured JSON specification for the approved `general_ledger` source; arbitrary SQL, joins, predicates, identifiers and expressions are rejected.
-- The first allowlisted shape supports account grouping and debit/credit/net measures only. Every query is parameterized and forcibly scoped to the authenticated tenant and company.
-- A required `asOfDate` parameter is schema-validated before execution. Query execution has a 15-second database statement timeout and a 1,000-row cap.
-- The planner emits fixed SQL templates; it never concatenates user-supplied SQL or identifiers.
+## آزمون‌های موجود
+- آزمون‌های SQL برای کاتالوگ و نسخه، چرخه اجرای گزارش، تغییرناپذیری نتیجه، KPI و داشبورد، هشدار و تاریخچه، جداسازی tenant و سطح مجوزهای محرمانگی در CI اجرا می‌شوند.
+- CI وب و .NET باید روی آخرین commit سبز باشد؛ وضعیت قبلی یا اجرای commit قدیمی، جایگزین نتیجه آخرین commit نیست.
 
-## Batch 3 — Report authoring, validation and publication (initial API implemented)
-- APIs create report definitions, create draft versions, list versions and publish a draft version.
-- Publishing freezes the version and updates the active version pointer. The catalog records owner, sensitivity, category, creator and publication actor/time.
-- The initial schema validator permits only the first general-ledger report parameter and known output columns; broader source-specific schemas and regression fixtures remain to be added.
+## موارد باقی‌مانده برای پذیرش کامل مرحله ۸
+- گسترش منابع مجاز گزارش به مطالبات/بدهی‌ها، خزانه، موجودی، تولید، حقوق و دستمزد، چندارزی و تلفیق؛ هر منبع باید با سناریوی تطبیق با زیرسیستم خودش عرضه شود.
+- صف و worker پس‌زمینه، تلاش مجدد کنترل‌شده، لغو واقعی، زمان‌بندی، پایش و سیاست نگهداری/پاکسازی نتایج.
+- خروجی PDF و آزمون سازگاری فایل‌های XLSX/CSV در برنامه‌های مقصد.
+- طراح کامل داشبورد با کارت KPI، نمودار، فیلتر و drill-down (ورود از شاخص به سند مبنا).
+- تحلیل بودجه در برابر عملکرد، پیش‌بینی و گزارش تلفیقی چندشرکتی.
+- اتصال اعلان‌ها به کانال‌های مجاز سازمانی؛ OCR و تحلیل پیش‌بینانه تنها پس از کنترل کیفیت داده، توضیح‌پذیری، بازبینی انسانی و حریم خصوصی.
+- آزمون API سرتاسری از تعریف تا انتشار، اجرا، نتیجه، خروجی، ارزیابی KPI، ایجاد/رسیدگی هشدار و نمایش داشبورد؛ همچنین آزمون بار و کارایی.
 
-## Batch 4 — Execution and result retrieval (first synchronous executor implemented)
-- A report run is registered, moved through queued/running to succeeded or failed, and audited.
-- Results are persisted in a tenant/company-scoped append-only result table and can be retrieved through an authorized API.
-- Execution is synchronous in the API request in this first cut; it is bounded by statement timeout and row cap. A distributed worker, cancellation, retry policy, result retention/cleanup, object storage and export formats are not yet implemented.
-
-## Batch 5 — KPI and dashboard governance (foundation/API implemented)
-- KPI definitions bind to a specific published report version and an approved measure (debit, credit or net); evaluation snapshots are immutable and traceable to a successful report run and period.
-- Dashboard definitions are versioned; widgets can reference only active, same-company reports or KPIs. Published dashboard versions are immutable.
-- KPI snapshots are append-only and all KPI/dashboard tables enforce tenant RLS and least-privilege runtime grants.
-- Dashboard rendering in the web client, scheduled KPI refresh, alert thresholds, cross-company consolidation and advanced visualization are not yet complete.
-
-## Batch 6 — Trend analysis and integrity hardening
-- A bounded general-ledger trend endpoint aggregates monthly debit, credit and net movement for a caller-supplied range capped at three years; month-over-month percentages are calculated with explicit null handling for a zero prior period.
-- KPI evaluations are accepted only when the chosen measure exists in the exact published report version and the KPI period end matches that report run's as-of date.
-- Database triggers now reject update/delete operations on persisted report results and KPI snapshots, in addition to restricted runtime grants.
-
-## Batch 7 — KPI alert rules (implementation added)
-- KPI definitions may have company-scoped ABOVE/BELOW threshold rules with INFO/WARNING/CRITICAL severity.
-- Successful KPI evaluation creates an immutable evidence-linked alert event when a rule is breached; event records retain observed value, threshold, KPI snapshot and source rule.
-- Alert events support only OPEN → ACKNOWLEDGED → CLOSED. Each transition appends immutable history and an audit event.
-- Read/manage permissions and tenant/company RLS are separate from KPI read/manage permissions.
-
-## Explicit non-goals of batch 1
-- No arbitrary SQL execution from user-provided report definitions.
-- No report rendering, query compiler, scheduler, export, dashboard designer, or BI engine is claimed complete.
-- Result storage is a reference only; the storage adapter and retention policy remain to be implemented.
-- Query specifications must be compiled by a server-side allowlisted query planner. They must never be concatenated into SQL.
-
-## Planned batches
-2. Safe query planner and approved data-source registry, with company/tenant and row-scope enforcement.
-3. Report authoring, validation, approval, publication, version comparison and regression fixtures.
-4. Execution workers, timeout/resource controls, result storage, exports and audit trail.
-5. Dashboards, KPI definitions, period-over-period trends and variance analysis.
-6. Consolidated reports and governed drill-down to source records.
-7. OCR/document extraction and predictive alerts only after data-quality, explainability, human-review and privacy controls exist.
-
-## Stage 8 exit criteria
-- Every published report has an owner, sensitivity classification, version, approved source specification and test fixture.
-- Financial outputs reconcile to ledger/source documents within defined tolerances.
-- Tenant/company and row-level security are verified under the runtime role.
-- Execution is bounded, observable, cancellable, auditable and recoverable.
-- No report engine or AI output can post accounting entries or modify operational source records.
+## معیار خروج مرحله
+مرحله ۸ تنها زمانی پذیرفته می‌شود که منابع گزارش با دفتر کل و زیرسیستم‌های مبدأ تطبیق داده شوند، دسترسی tenant/شرکت/سطح محرمانگی با نقش runtime آزموده شود، اجرای گزارش قابل مشاهده و بازیابی باشد، خروجی‌ها اعتبارسنجی شوند و آزمون‌های سرتاسری و پذیرش مالی/امنیتی/عملیاتی ثبت شوند. پیاده‌سازی فعلی پیشرفت قابل‌توجهی است، اما تا تکمیل موارد بالا «پذیرفته‌شده» یا «آماده بهره‌برداری نهایی» تلقی نمی‌شود.
