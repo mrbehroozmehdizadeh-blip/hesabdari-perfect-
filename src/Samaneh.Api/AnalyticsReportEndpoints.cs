@@ -348,6 +348,13 @@ public static class AnalyticsReportEndpoints
         var sensitivity=await cmd.ExecuteScalarAsync(ct) as string;
         return sensitivity is not null && await CanAccessSensitivity(c,tx,tenant,company,actor,sensitivity,ct);
     }
+    public static async Task<bool> CanAccessKpi(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid kpiId,CancellationToken ct)
+    {
+        await using var cmd=new NpgsqlCommand("SELECT report_id FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@id",c,tx);
+        cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",kpiId);
+        var value=await cmd.ExecuteScalarAsync(ct);
+        return value is Guid reportId && await CanAccessReport(c,tx,tenant,company,actor,reportId,ct);
+    }
     private static async Task<bool> CanAccessSensitivity(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,string sensitivity,CancellationToken ct)
     {
         if(sensitivity is "PUBLIC" or "INTERNAL")return true;
