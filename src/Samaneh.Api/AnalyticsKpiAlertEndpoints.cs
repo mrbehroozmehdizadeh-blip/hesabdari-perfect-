@@ -11,6 +11,12 @@ public static class AnalyticsKpiAlertEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_ALERT_READ",ct))return Results.Forbid();
+            Guid sourceReportId;
+            await using(var source=new NpgsqlCommand("SELECT report_id FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@k",c,tx)){
+                source.Parameters.AddWithValue("t",tenant);source.Parameters.AddWithValue("c",companyId);source.Parameters.AddWithValue("k",kpiId);
+                var value=await source.ExecuteScalarAsync(ct);if(value is not Guid id)return Results.NotFound();sourceReportId=id;
+            }
+            if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,sourceReportId,ct))return Results.Forbid();
             await using var cmd=new NpgsqlCommand("""
                 SELECT id,rule_code,rule_name,operator_code,threshold_value,severity,is_active,created_at
                  FROM analytics_kpi_alert_rules WHERE tenant_id=@t AND company_id=@c AND kpi_id=@k ORDER BY rule_code
@@ -31,10 +37,12 @@ public static class AnalyticsKpiAlertEndpoints
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"rule",["قاعده هشدار معتبر نیست."]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_ALERT_MANAGE",ct))return Results.Forbid();
-            await using(var kpi=new NpgsqlCommand("SELECT 1 FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@k AND status='ACTIVE'",c,tx)){
+            Guid sourceReportId;
+            await using(var kpi=new NpgsqlCommand("SELECT report_id FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@k AND status='ACTIVE'",c,tx)){
                 kpi.Parameters.AddWithValue("t",tenant);kpi.Parameters.AddWithValue("c",companyId);kpi.Parameters.AddWithValue("k",kpiId);
-                if(await kpi.ExecuteScalarAsync(ct)is null)return Results.NotFound();
+                var value=await kpi.ExecuteScalarAsync(ct);if(value is not Guid id)return Results.NotFound();sourceReportId=id;
             }
+            if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,sourceReportId,ct))return Results.Forbid();
             var id=Guid.NewGuid();
             try{
                 await using var cmd=new NpgsqlCommand("""
@@ -55,16 +63,22 @@ public static class AnalyticsKpiAlertEndpoints
             if(state is not null&&!new[]{"OPEN","ACKNOWLEDGED","CLOSED"}.Contains(state))return Results.BadRequest(new{error="وضعیت هشدار معتبر نیست."});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_ALERT_READ",ct))return Results.Forbid();
+            var canConfidential=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CONFIDENTIAL_READ",ct);
+            var canRestricted=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RESTRICTED_READ",ct);
             await using var cmd=new NpgsqlCommand("""
                 SELECT e.id,e.kpi_id,k.kpi_code,k.kpi_name,r.rule_code,e.observed_value,e.threshold_value,e.severity,e.status,e.triggered_at,
                        e.acknowledged_at,e.closed_at
                  FROM analytics_kpi_alert_events e
                  JOIN analytics_kpi_definitions k ON k.tenant_id=e.tenant_id AND k.company_id=e.company_id AND k.id=e.kpi_id
                  JOIN analytics_kpi_alert_rules r ON r.tenant_id=e.tenant_id AND r.company_id=e.company_id AND r.id=e.rule_id
+                 JOIN analytics_report_definitions d ON d.tenant_id=k.tenant_id AND d.company_id=k.company_id AND d.id=k.report_id
                  WHERE e.tenant_id=@t AND e.company_id=@c AND (@status IS NULL OR e.status=@status)
+                   AND (d.sensitivity IN ('PUBLIC','INTERNAL') OR (d.sensitivity='CONFIDENTIAL' AND @confidential)
+                        OR (d.sensitivity='RESTRICTED' AND @restricted))
                  ORDER BY e.triggered_at DESC LIMIT 500
                 """,c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.Add("status",NpgsqlTypes.NpgsqlDbType.Varchar).Value=(object?)state??DBNull.Value;
+            cmd.Parameters.AddWithValue("confidential",canConfidential);cmd.Parameters.AddWithValue("restricted",canRestricted);
             var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
                 while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),kpiId=r.GetGuid(1),kpiCode=r.GetString(2),kpiName=r.GetString(3),
                     ruleCode=r.GetString(4),observedValue=r.GetDecimal(5),thresholdValue=r.GetDecimal(6),severity=r.GetString(7),status=r.GetString(8),
@@ -82,11 +96,18 @@ public static class AnalyticsKpiAlertEndpoints
         if((note?.Length??0)>1000)return Results.BadRequest(new{error="یادداشت بیش از حد مجاز است."});
         await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
         if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_ALERT_MANAGE",ct))return Results.Forbid();
-        string current;
-        await using(var read=new NpgsqlCommand("SELECT status FROM analytics_kpi_alert_events WHERE tenant_id=@t AND company_id=@c AND id=@id FOR UPDATE",c,tx)){
+        string current;Guid sourceReportId;
+        await using(var read=new NpgsqlCommand("""
+            SELECT e.status,k.report_id FROM analytics_kpi_alert_events e
+            JOIN analytics_kpi_definitions k ON k.tenant_id=e.tenant_id AND k.company_id=e.company_id AND k.id=e.kpi_id
+            WHERE e.tenant_id=@t AND e.company_id=@c AND e.id=@id FOR UPDATE OF e
+            """,c,tx)){
             read.Parameters.AddWithValue("t",tenant);read.Parameters.AddWithValue("c",companyId);read.Parameters.AddWithValue("id",alertId);
-            var value=await read.ExecuteScalarAsync(ct) as string;if(value is null)return Results.NotFound();current=value;
+            await using var reader=await read.ExecuteReaderAsync(ct);
+            if(!await reader.ReadAsync(ct))return Results.NotFound();
+            current=reader.GetString(0);sourceReportId=reader.GetGuid(1);await reader.CloseAsync();
         }
+        if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,sourceReportId,ct))return Results.Forbid();
         if((target=="ACKNOWLEDGED"&&current!="OPEN")||(target=="CLOSED"&&current!="ACKNOWLEDGED"))
             return Results.Conflict(new{error="تغییر وضعیت هشدار با چرخه مجاز سازگار نیست."});
         await using(var update=new NpgsqlCommand(target=="ACKNOWLEDGED"?
