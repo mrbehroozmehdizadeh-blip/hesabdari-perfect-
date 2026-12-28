@@ -574,6 +574,7 @@ if (authenticationConfigured)
     ContractEndpoints.Map(app);
     DocumentCorrespondenceEndpoints.Map(app);
     ServiceWarrantyEndpoints.Map(app);
+    SupplierCollaborationEndpoints.Map(app);
     InvoiceEndpoints.Map(app);
     SourceDocumentJournalEndpoints.Map(app);
     InventoryEndpoints.Map(app);
