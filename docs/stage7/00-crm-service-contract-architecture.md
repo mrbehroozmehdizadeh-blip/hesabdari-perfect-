@@ -42,7 +42,17 @@ Existing integration points verified on the stage-5 baseline:
 - Append-only version/history records, forced RLS, least-privilege runtime grants, permission checks and audit events.
 - API endpoints expose document registration, version registration, correspondence registration, filtering and status transitions; actual binary upload/download, retention automation and classification-based download authorization remain follow-on acceptance items.
 
-### Batch 33 — Supplier collaboration and stakeholder portal
+
+### Batch 33 — Warranty and after-sales repair workflows
+- Register installed customer assets against existing inventory items, optional inventory serials, existing business partners, and contracts.
+- Enforce warranty coverage dates and active asset status before accepting a warranty claim.
+- Track warranty claim review and decision history without overwriting the original claim.
+- Create repair work orders linked to registered assets, customer service cases, approved warranty claims, and contracts.
+- Track technician assignments, repair tasks, parts references, field visits, completion and immutable lifecycle history.
+- Parts used in service are recorded as service consumption references only; this slice does not decrement inventory or create a stock movement. Inventory issue posting must be an explicit, authorized integration to the existing inventory document workflow.
+- Tenant/company-scoped foreign keys, forced RLS, permissions, audit events and append-only history are mandatory.
+
+### Batch 34 — Supplier collaboration and stakeholder portal
 - Supplier onboarding, qualification, RFQ/quotation, scorecards, PO acknowledgement, delivery scheduling, and quality claims.
 - Restricted external identities can access only explicitly shared records and actions.
 - Portal actions must invoke the authoritative purchasing, sales, inventory, contract, and service workflows rather than duplicate their data.
