@@ -18,6 +18,9 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='fk_crm_activity_opp') THEN
   RAISE EXCEPTION 'CRM activities must reference authoritative opportunities';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='fk_crm_stage_company' AND confdeltype='c') THEN
+  RAISE EXCEPTION 'Company-owned CRM pipeline stages must cascade when an empty company is deleted';
+ END IF;
 END $$;
 
 -- Seed as the migration/test owner, then test visibility using the real restricted runtime role.
