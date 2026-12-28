@@ -326,7 +326,8 @@ public static class AnalyticsReportEndpoints
     }
     private static string CsvEscape(string value)
     {
-        var safe=value.Length>0&&"=+-@".Contains(value[0])?"'"+value:value;
+        var numericNegative=value.StartsWith("-",StringComparison.Ordinal)&&decimal.TryParse(value,System.Globalization.NumberStyles.Number,System.Globalization.CultureInfo.InvariantCulture,out _);
+        var safe=value.Length>0&&"=+@".Contains(value[0])||(value.StartsWith("-",StringComparison.Ordinal)&&!numericNegative)?"'"+value:value;
         return "\""+safe.Replace("\"","\"\"")+"\"";
     }
     private static bool ValidateSchemas(JsonElement parameters,JsonElement output,out string? error)
