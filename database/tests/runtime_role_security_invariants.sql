@@ -73,14 +73,14 @@ BEGIN
         ) THEN
             RAISE EXCEPTION 'Tenant table public.% has a permissive policy without tenant context',tenant_table.relname;
         END IF;
-        IF tenant_table.relname IN ('audit_events','treasury_instrument_invoice_allocation_reversals','exchange_rate_quotes','fx_exposure_snapshots','inventory_lots','inventory_serials','inventory_movement_tracking','inventory_movement_tracking_completions','production_quality_inspections','equipment_maintenance_events','crm_service_case_history') THEN
+        IF tenant_table.relname IN ('audit_events','treasury_instrument_invoice_allocation_reversals','exchange_rate_quotes','fx_exposure_snapshots','inventory_lots','inventory_serials','inventory_movement_tracking','inventory_movement_tracking_completions','production_quality_inspections','equipment_maintenance_events','crm_service_case_history','business_document_versions','business_correspondence_history') THEN
             IF NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'SELECT')
                OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'INSERT')
                OR has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'UPDATE')
                OR has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'DELETE') THEN
                 RAISE EXCEPTION 'Append-only SELECT/INSERT grants are incorrect for public.%',tenant_table.relname;
             END IF;
-        ELSIF tenant_table.relname IN ('crm_service_cases') THEN
+        ELSIF tenant_table.relname IN ('crm_service_cases','business_documents','business_correspondence') THEN
             IF NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'SELECT')
                OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'INSERT')
                OR NOT has_table_privilege('samaneh_runtime',format('public.%I',tenant_table.relname),'UPDATE')
