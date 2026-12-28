@@ -84,12 +84,17 @@ public static class AnalyticsKpiEndpoints
             if(input.PeriodEnd<input.PeriodStart)return Results.BadRequest(new{error="بازه زمانی شاخص معتبر نیست."});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_MANAGE",ct))return Results.Forbid();
-            string measure;Guid sourceReportId;
-            await using(var def=new NpgsqlCommand("SELECT measure_code,report_id FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@id AND status='ACTIVE'",c,tx)){
+            string measure;Guid sourceReportId;string sourceCode;
+            await using(var def=new NpgsqlCommand("""
+                SELECT k.measure_code,k.report_id,v.query_spec->>'source'
+                  FROM analytics_kpi_definitions k
+                  JOIN analytics_report_versions v ON v.tenant_id=k.tenant_id AND v.company_id=k.company_id AND v.id=k.report_version_id
+                 WHERE k.tenant_id=@t AND k.company_id=@c AND k.id=@id AND k.status='ACTIVE'
+                """,c,tx)){
                 def.Parameters.AddWithValue("t",tenant);def.Parameters.AddWithValue("c",companyId);def.Parameters.AddWithValue("id",kpiId);
                 await using var reader=await def.ExecuteReaderAsync(ct);
                 if(!await reader.ReadAsync(ct))return Results.NotFound();
-                measure=reader.GetString(0);sourceReportId=reader.GetGuid(1);await reader.CloseAsync();
+                measure=reader.GetString(0);sourceReportId=reader.GetGuid(1);sourceCode=reader.GetString(2);await reader.CloseAsync();
             }
             if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,sourceReportId,ct))return Results.Forbid();
             decimal total=0m;
@@ -110,7 +115,21 @@ public static class AnalyticsKpiEndpoints
                         return Results.ValidationProblem(new Dictionary<string,string[]>{{"periodEnd",["تاریخ پایان دوره شاخص باید با تاریخ مبنای اجرای گزارش برابر باشد."]}});
                 }
                 using var doc=JsonDocument.Parse(json);
-                foreach(var row in doc.RootElement.EnumerateArray())if(row.TryGetProperty(measure,out var metric)&&metric.TryGetDecimal(out var amount))total+=amount;
+                var includedPayrollPeriods=0;
+                foreach(var row in doc.RootElement.EnumerateArray()){
+                    if(sourceCode=="payroll_summary"){
+                        if(!row.TryGetProperty("periodStart",out var startValue)||!row.TryGetProperty("periodEnd",out var endValue)||
+                           !DateOnly.TryParse(startValue.GetString(),System.Globalization.CultureInfo.InvariantCulture,out var rowStart)||
+                           !DateOnly.TryParse(endValue.GetString(),System.Globalization.CultureInfo.InvariantCulture,out var rowEnd)||
+                           rowStart<input.PeriodStart||rowEnd>input.PeriodEnd)continue;
+                        includedPayrollPeriods++;
+                    }
+                    if(row.TryGetProperty(measure,out var metric)&&metric.TryGetDecimal(out var amount))total+=amount;
+                }
+                if(sourceCode=="payroll_summary"&&includedPayrollPeriods==0)
+                    return Results.ValidationProblem(new Dictionary<string,string[]>{{"periodStart",["در بازه انتخابی، دوره حقوق تأییدشده یا ثبت‌شده‌ای برای شاخص وجود ندارد."]}});
+                if(sourceCode=="payroll_summary"&&measure=="employee_count"&&includedPayrollPeriods>1)
+                    return Results.ValidationProblem(new Dictionary<string,string[]>{{"periodEnd",["شاخص تعداد کارکنان باید فقط به یک دوره حقوق محدود شود؛ برای چند دوره از سنجه‌های مبلغی استفاده کنید."]}});
             }
             var id=Guid.NewGuid();
             await using(var insert=new NpgsqlCommand("""
