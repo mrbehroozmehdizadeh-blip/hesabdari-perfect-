@@ -13,17 +13,22 @@ public static class AnalyticsKpiEndpoints
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_READ",ct))return Results.Forbid();
             var canConfidential=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CONFIDENTIAL_READ",ct);
             var canRestricted=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RESTRICTED_READ",ct);
+            var canInventory=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct);
             await using var cmd=new NpgsqlCommand("""
                 SELECT k.id,k.kpi_code,k.kpi_name,k.description,k.report_id,k.report_version_id,k.measure_code,k.unit_code,k.target_value,k.status
                  FROM analytics_kpi_definitions k JOIN analytics_report_definitions d
                   ON d.tenant_id=k.tenant_id AND d.company_id=k.company_id AND d.id=k.report_id
+                 JOIN analytics_report_versions v
+                  ON v.tenant_id=k.tenant_id AND v.company_id=k.company_id AND v.id=k.report_version_id
                  WHERE k.tenant_id=@t AND k.company_id=@c
                    AND (d.sensitivity IN ('PUBLIC','INTERNAL') OR (d.sensitivity='CONFIDENTIAL' AND @confidential)
                         OR (d.sensitivity='RESTRICTED' AND @restricted))
+                   AND (@inventory OR v.query_spec->>'source' IS DISTINCT FROM 'inventory_movements')
                  ORDER BY k.kpi_code
                 """,c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);
             cmd.Parameters.AddWithValue("confidential",canConfidential);cmd.Parameters.AddWithValue("restricted",canRestricted);
+            cmd.Parameters.AddWithValue("inventory",canInventory);
             var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
                 while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
                     reportId=r.GetGuid(4),reportVersionId=r.GetGuid(5),measure=r.GetString(6),unit=r.GetString(7),
