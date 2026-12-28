@@ -450,9 +450,11 @@ public static class AnalyticsReportEndpoints
     }
     public static async Task<bool> CanAccessReport(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid reportId,CancellationToken ct)
     {
-        string? sensitivity;bool hasInventorySource;
+        string? sensitivity;bool hasInventorySource;bool hasPayrollSource;
         await using(var cmd=new NpgsqlCommand("""
-            SELECT d.sensitivity,COALESCE(bool_or(v.query_spec->>'source'='inventory_movements'),false)
+            SELECT d.sensitivity,
+                   COALESCE(bool_or(v.query_spec->>'source'='inventory_movements'),false),
+                   COALESCE(bool_or(v.query_spec->>'source'='payroll_summary'),false)
               FROM analytics_report_definitions d
               LEFT JOIN analytics_report_versions v
                 ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id AND v.status='PUBLISHED'
@@ -462,11 +464,13 @@ public static class AnalyticsReportEndpoints
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",reportId);
             await using var reader=await cmd.ExecuteReaderAsync(ct);
             if(!await reader.ReadAsync(ct))return false;
-            sensitivity=reader.GetString(0);hasInventorySource=reader.GetBoolean(1);
+            sensitivity=reader.GetString(0);hasInventorySource=reader.GetBoolean(1);hasPayrollSource=reader.GetBoolean(2);
         }
         if(!await CanAccessSensitivity(c,tx,tenant,company,actor,sensitivity!,ct))return false;
         if(hasInventorySource &&
            !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"INVENTORY_READ",ct))return false;
+        if(hasPayrollSource && (sensitivity is not ("CONFIDENTIAL" or "RESTRICTED") ||
+           !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"PAYROLL_READ",ct)))return false;
         return true;
     }
     public static async Task<bool> CanAccessKpi(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid kpiId,CancellationToken ct)
@@ -500,12 +504,16 @@ public static class AnalyticsReportEndpoints
             allowedDimensions=new HashSet<string>{"account"};allowedMeasures=new HashSet<string>{"debit","credit","net"};maxDimensions=1;
         }else if(sourceCode=="inventory_movements"){
             allowedDimensions=new HashSet<string>{"item","warehouse"};allowedMeasures=new HashSet<string>{"quantity","inventory_value"};maxDimensions=2;
+        }else if(sourceCode=="payroll_summary"){
+            allowedDimensions=new HashSet<string>{"period","currency"};
+            allowedMeasures=new HashSet<string>{"gross_earnings","employee_deductions","income_tax","employer_contributions","net_pay","employee_count"};
+            maxDimensions=2;
         }else{
             error="منبع گزارش در فهرست مجاز نیست.";return false;
         }
         var dimensionValues=dimensions.EnumerateArray().ToArray();
         var measureValues=measures.EnumerateArray().ToArray();
-        if(dimensionValues.Length>maxDimensions||measureValues.Length is <1 or >3||
+        if(dimensionValues.Length>maxDimensions||measureValues.Length is <1 || measureValues.Length>allowedMeasures.Count||
            dimensionValues.Any(x=>x.ValueKind!=JsonValueKind.String||!allowedDimensions.Contains(x.GetString()!))||
            measureValues.Any(x=>x.ValueKind!=JsonValueKind.String||!allowedMeasures.Contains(x.GetString()!))||
            dimensionValues.Select(x=>x.GetString()).Distinct(StringComparer.Ordinal).Count()!=dimensionValues.Length||
