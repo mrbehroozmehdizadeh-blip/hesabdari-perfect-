@@ -53,6 +53,21 @@ public static class DocumentCorrespondenceEndpoints
             await Audit(c,tx,tenant,companyId,actor,"DOCUMENT_REGISTERED",id,new{number,title,type,confidentiality},ct);
             await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/documents/{id}",new{id,number,title,status="ACTIVE"});
         });
+        documents.MapGet("/{documentId:guid}/versions",async Task<IResult>(Guid companyId,Guid documentId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"DOC_READ",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("""
+                SELECT id,version_number,original_file_name,mime_type,byte_size,sha256,uploaded_by,uploaded_at
+                  FROM business_document_versions WHERE tenant_id=@t AND company_id=@c AND document_id=@doc
+                 ORDER BY version_number DESC
+                """,c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("doc",documentId);
+            var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
+                while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),version=r.GetInt32(1),fileName=r.GetString(2),mimeType=r.GetString(3),
+                    byteSize=r.GetInt64(4),sha256=r.GetString(5),uploadedBy=r.GetGuid(6),uploadedAt=r.GetFieldValue<DateTimeOffset>(7)});
+            await tx.CommitAsync(ct);return Results.Ok(rows);
+        });
         documents.MapPost("/{documentId:guid}/versions",async Task<IResult>(Guid companyId,Guid documentId,CreateBusinessDocumentVersion input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             var key=input.StorageKey?.Trim();var name=input.OriginalFileName?.Trim();var mime=input.MimeType?.Trim();
@@ -138,6 +153,21 @@ public static class DocumentCorrespondenceEndpoints
             await History(c,tx,tenant,companyId,id,null,"REGISTERED","ثبت اولیه مکاتبه",actor,ct);
             await Audit(c,tx,tenant,companyId,actor,"CORRESPONDENCE_REGISTERED",id,new{number,direction,subject,responseDueAt=input.ResponseDueAt},ct);
             await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/correspondence/{id}",new{id,number,direction,subject,status="REGISTERED"});
+        });
+        correspondence.MapGet("/{correspondenceId:guid}/history",async Task<IResult>(Guid companyId,Guid correspondenceId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"CORRESPONDENCE_READ",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("""
+                SELECT id,from_status,to_status,note,changed_by,changed_at
+                  FROM business_correspondence_history WHERE tenant_id=@t AND company_id=@c AND correspondence_id=@id
+                 ORDER BY changed_at,id
+                """,c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",correspondenceId);
+            var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
+                while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),fromStatus=NullableString(r,1),toStatus=r.GetString(2),
+                    note=r.GetString(3),changedBy=r.GetGuid(4),changedAt=r.GetFieldValue<DateTimeOffset>(5)});
+            await tx.CommitAsync(ct);return Results.Ok(rows);
         });
         correspondence.MapPost("/{correspondenceId:guid}/transition",async Task<IResult>(Guid companyId,Guid correspondenceId,TransitionCorrespondence input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)=>{
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
