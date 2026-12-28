@@ -29,6 +29,14 @@ Existing integration points verified on the stage-5 baseline:
 - Immutable approved versions; amendments create a new version.
 - Contract milestones may reference project, invoice, purchase order, delivery, and payment source records; no duplicate financial ledger.
 
+### Batch 31 — Contract lifecycle
+- Tenant/company-scoped contract register linked to the existing business-partner master.
+- Contract classification, lifecycle status, start/end dates, currency and owner.
+- Draft version creation and explicit approval; approved/superseded terms are immutable.
+- Contract obligations with due dates, responsible existing partners, and controlled status.
+- Permission checks, audit events, company-scoped foreign keys, forced RLS, and database invariants.
+- APIs expose contract register, create, version, approve, and obligation workflows.
+
 ### Batch 32 — Document and correspondence
 - Metadata, version history, checksum, classification, retention, access policy, and links to business records.
 - Store binary objects through the repository's configured storage abstraction; do not put file bytes in business tables.
