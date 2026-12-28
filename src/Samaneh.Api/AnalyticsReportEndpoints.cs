@@ -116,7 +116,7 @@ public static class AnalyticsReportEndpoints
         {
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             if(!ValidateAllowlistedSpec(input.QuerySpec,out var validationError))return Results.ValidationProblem(new Dictionary<string,string[]>{{"querySpec",[validationError!]}});
-            if(!ValidateSchemas(input.ParameterSchema,input.OutputSchema,out var schemaError))
+            if(!ValidateSchemas(input.ParameterSchema,input.OutputSchema,input.QuerySpec.GetProperty("source").GetString()!,out var schemaError))
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"schema",[schemaError!]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_CATALOG_MANAGE",ct))return Results.Forbid();
@@ -648,17 +648,29 @@ public static class AnalyticsReportEndpoints
         var safe=value.Length>0&&"=+@".Contains(value[0])||(value.StartsWith("-",StringComparison.Ordinal)&&!numericNegative)?"'"+value:value;
         return "\""+safe.Replace("\"","\"\"")+"\"";
     }
-    private static bool ValidateSchemas(JsonElement parameters,JsonElement output,out string? error)
+    private static bool ValidateSchemas(JsonElement parameters,JsonElement output,string sourceCode,out string? error)
     {
         error=null;
-        if(parameters.ValueKind!=JsonValueKind.Object||parameters.EnumerateObject().Count()!=1||
+        var allowedColumns=sourceCode switch{
+            "general_ledger"=>new[]{"accountCode","accountName","debit","credit","net"},
+            "inventory_movements"=>new[]{"itemCode","itemName","warehouseCode","warehouseName","quantity","inventory_value"},
+            "payroll_summary"=>new[]{"periodCode","periodStart","periodEnd","currencyCode","gross_earnings","employee_deductions","income_tax","employer_contributions","net_pay","employee_count"},
+            "invoice_aging"=>new[]{"invoiceType","currencyCode","agingBucket","invoice_count","invoiced_amount","settled_amount","outstanding_amount","overdue_amount"},
+            _=>Array.Empty<string>()
+        };
+        var invoiceSource=sourceCode=="invoice_aging";
+        if(parameters.ValueKind!=JsonValueKind.Object||parameters.EnumerateObject().Count()!=(invoiceSource?2:1)||
            !parameters.TryGetProperty("asOfDate",out var date)||date.ValueKind!=JsonValueKind.Object||
            !date.TryGetProperty("type",out var type)||type.ValueKind!=JsonValueKind.String||type.GetString()!="date"||
            !date.TryGetProperty("required",out var required)||required.ValueKind!=JsonValueKind.True||
+           (invoiceSource&&(!parameters.TryGetProperty("currencyCode",out var currency)||currency.ValueKind!=JsonValueKind.Object||
+             !currency.TryGetProperty("type",out var currencyType)||currencyType.ValueKind!=JsonValueKind.String||currencyType.GetString()!="string"||
+             !currency.TryGetProperty("required",out var currencyRequired)||currencyRequired.ValueKind!=JsonValueKind.True))||
            output.ValueKind!=JsonValueKind.Object||!output.TryGetProperty("columns",out var columns)||columns.ValueKind!=JsonValueKind.Array||
-           columns.GetArrayLength()==0||columns.GetArrayLength()>5||
-           columns.EnumerateArray().Any(x=>x.ValueKind!=JsonValueKind.String||!new[]{"accountCode","accountName","debit","credit","net"}.Contains(x.GetString())))
-        {error="در نسخه فعلی، پارامتر الزامی asOfDate و ستون‌های خروجی دفتر کل باید مطابق فهرست مجاز تعریف شوند.";return false;}
+           columns.GetArrayLength()==0||columns.GetArrayLength()>allowedColumns.Length||
+           columns.EnumerateArray().Any(x=>x.ValueKind!=JsonValueKind.String||!allowedColumns.Contains(x.GetString()))||
+           columns.EnumerateArray().Select(x=>x.GetString()).Distinct(StringComparer.Ordinal).Count()!=columns.GetArrayLength())
+        {error="پارامترها و ستون‌های خروجی باید با منبع گزارش و فهرست مجاز همان منبع سازگار باشند.";return false;}
         return true;
     }
     private static bool ValidateRunParameters(JsonElement schema,JsonElement values,string sourceCode,out string? error)
@@ -673,7 +685,7 @@ public static class AnalyticsReportEndpoints
         {error="پارامتر asOfDate با قالب YYYY-MM-DD الزامی است.";return false;}
         if(sourceCode=="invoice_aging"){
             if(!schema.TryGetProperty("currencyCode",out var currencyField)||currencyField.ValueKind!=JsonValueKind.Object||
-               !currencyField.TryGetProperty("type",out var currencyType)||currencyType.GetString()!="string"||
+               !currencyField.TryGetProperty("type",out var currencyType)||currencyType.ValueKind!=JsonValueKind.String||currencyType.GetString()!="string"||
                !currencyField.TryGetProperty("required",out var currencyRequired)||currencyRequired.ValueKind!=JsonValueKind.True||
                !values.TryGetProperty("currencyCode",out var currency)||currency.ValueKind!=JsonValueKind.String||
                !System.Text.RegularExpressions.Regex.IsMatch(currency.GetString()??"","^[A-Z]{3}$")||
