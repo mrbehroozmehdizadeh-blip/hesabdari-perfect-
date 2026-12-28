@@ -1,6 +1,6 @@
 -- Rollback-only contract lifecycle, immutable approval and tenant isolation invariants.
 BEGIN;
-DO $$$
+DO $$
 DECLARE
  t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid();
  partner uuid:=gen_random_uuid(); contract_id uuid:=gen_random_uuid(); version_id uuid:=gen_random_uuid();
