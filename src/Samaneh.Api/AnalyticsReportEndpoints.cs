@@ -303,7 +303,7 @@ public static class AnalyticsReportEndpoints
                          WHERE m.tenant_id=@t AND m.company_id=@c AND d.document_status='POSTED' AND d.document_date<=@asOfDate
                          {(groupColumns.Length>0?$"GROUP BY {groupColumns} ORDER BY {groupColumns}":"")} LIMIT 1001
                         """;
-                }else{
+                }else if(sourceCode=="payroll_summary"){
                     var periodColumns=includePeriod?"p.period_code,p.period_start,p.period_end,":"";
                     var currencyColumns=includeCurrency?"pr.currency_code,":"";
                     var groupColumns=string.Join(",",new[]{includePeriod?"p.period_code":null,includePeriod?"p.period_start":null,
@@ -318,6 +318,27 @@ public static class AnalyticsReportEndpoints
                          WHERE pr.tenant_id=@t AND pr.company_id=@c AND pr.run_status IN ('APPROVED','POSTED')
                            AND p.period_end<=@asOfDate
                          {(groupColumns.Length>0?$"GROUP BY {groupColumns} ORDER BY {groupColumns}":"")} LIMIT 1001
+                        """;
+                }else{
+                    var groupColumns="d.invoice_type,d.currency_code,CASE WHEN d.due_date>=@asOfDate THEN 'NOT_DUE' WHEN @asOfDate-d.due_date<=30 THEN 'DUE_1_30' WHEN @asOfDate-d.due_date<=60 THEN 'DUE_31_60' WHEN @asOfDate-d.due_date<=90 THEN 'DUE_61_90' ELSE 'DUE_OVER_90' END";
+                    sql=$"""
+                        WITH invoice_balances AS (
+                            SELECT d.id,d.invoice_type,d.currency_code,d.due_date,d.grand_total,
+                                   COALESCE(sum(s.amount) FILTER(WHERE s.settlement_date<=@asOfDate),0) AS settled_amount
+                              FROM invoice_documents d
+                              LEFT JOIN invoice_settlements s ON s.tenant_id=d.tenant_id AND s.company_id=d.company_id
+                               AND s.invoice_id=d.id AND s.settlement_date<=@asOfDate
+                             WHERE d.tenant_id=@t AND d.company_id=@c AND d.invoice_date<=@asOfDate
+                             GROUP BY d.id
+                        )
+                        SELECT invoice_type,currency_code,
+                               CASE WHEN due_date>=@asOfDate THEN 'NOT_DUE' WHEN @asOfDate-due_date<=30 THEN 'DUE_1_30'
+                                    WHEN @asOfDate-due_date<=60 THEN 'DUE_31_60' WHEN @asOfDate-due_date<=90 THEN 'DUE_61_90' ELSE 'DUE_OVER_90' END,
+                               COALESCE(count(*),0),COALESCE(sum(grand_total),0),COALESCE(sum(settled_amount),0),
+                               COALESCE(sum(grand_total-settled_amount),0),
+                               COALESCE(sum(CASE WHEN due_date<@asOfDate THEN grand_total-settled_amount ELSE 0 END),0)
+                          FROM invoice_balances
+                         GROUP BY invoice_type,currency_code,3 ORDER BY invoice_type,currency_code,3 LIMIT 1001
                         """;
                 }
                 await using var query=new NpgsqlCommand(sql,c,tx){CommandTimeout=20};
@@ -340,7 +361,7 @@ public static class AnalyticsReportEndpoints
                         var quantity=reader.GetDecimal(offset);var value=reader.GetDecimal(offset+1);
                         if(requestedMeasures.Contains("quantity"))row["quantity"]=quantity;
                         if(requestedMeasures.Contains("inventory_value"))row["inventory_value"]=value;
-                    }else{
+                    }else if(sourceCode=="payroll_summary"){
                         var offset=0;
                         if(includePeriod){row["periodCode"]=reader.GetString(offset++);row["periodStart"]=reader.GetFieldValue<DateOnly>(offset++);row["periodEnd"]=reader.GetFieldValue<DateOnly>(offset++);}
                         if(includeCurrency)row["currencyCode"]=reader.GetString(offset++);
@@ -353,6 +374,15 @@ public static class AnalyticsReportEndpoints
                         if(requestedMeasures.Contains("employer_contributions"))row["employer_contributions"]=employer;
                         if(requestedMeasures.Contains("net_pay"))row["net_pay"]=net;
                         if(requestedMeasures.Contains("employee_count"))row["employee_count"]=employees;
+                    }else{
+                        var count=reader.GetInt64(3);var invoiced=reader.GetDecimal(4);var settled=reader.GetDecimal(5);
+                        var outstanding=reader.GetDecimal(6);var overdue=reader.GetDecimal(7);
+                        row["invoiceType"]=reader.GetString(0);row["currencyCode"]=reader.GetString(1);row["agingBucket"]=reader.GetString(2);
+                        if(requestedMeasures.Contains("invoice_count"))row["invoice_count"]=count;
+                        if(requestedMeasures.Contains("invoiced_amount"))row["invoiced_amount"]=invoiced;
+                        if(requestedMeasures.Contains("settled_amount"))row["settled_amount"]=settled;
+                        if(requestedMeasures.Contains("outstanding_amount"))row["outstanding_amount"]=outstanding;
+                        if(requestedMeasures.Contains("overdue_amount"))row["overdue_amount"]=overdue;
                     }
                     rows.Add(row);
                 }
@@ -522,6 +552,10 @@ public static class AnalyticsReportEndpoints
             allowedDimensions=new HashSet<string>{"period","currency"};
             allowedMeasures=new HashSet<string>{"gross_earnings","employee_deductions","income_tax","employer_contributions","net_pay","employee_count"};
             maxDimensions=2;
+        }else if(sourceCode=="invoice_aging"){
+            allowedDimensions=new HashSet<string>{"invoice_type","currency","aging_bucket"};
+            allowedMeasures=new HashSet<string>{"invoice_count","invoiced_amount","settled_amount","outstanding_amount","overdue_amount"};
+            maxDimensions=3;
         }else{
             error="منبع گزارش در فهرست مجاز نیست.";return false;
         }
@@ -533,7 +567,10 @@ public static class AnalyticsReportEndpoints
            dimensionValues.Select(x=>x.GetString()).Distinct(StringComparer.Ordinal).Count()!=dimensionValues.Length||
            measureValues.Select(x=>x.GetString()).Distinct(StringComparer.Ordinal).Count()!=measureValues.Length||
            (sourceCode=="payroll_summary" && (dimensionValues.Length!=2 ||
-             !dimensionValues.Any(x=>x.GetString()=="period") || !dimensionValues.Any(x=>x.GetString()=="currency"))))
+             !dimensionValues.Any(x=>x.GetString()=="period") || !dimensionValues.Any(x=>x.GetString()=="currency")))||
+           (sourceCode=="invoice_aging" && (dimensionValues.Length!=3 ||
+             !dimensionValues.Any(x=>x.GetString()=="invoice_type") || !dimensionValues.Any(x=>x.GetString()=="currency") ||
+             !dimensionValues.Any(x=>x.GetString()=="aging_bucket"))))
         {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست، تکراری است یا برای حقوق و دستمزد باید دوره و ارز هر دو مشخص شوند.";return false;}
         if(spec.EnumerateObject().Any(p=>p.Name is not ("source" or "dimensions" or "measures")))
         {error="ویژگی ناشناخته در مشخصات گزارش مجاز نیست.";return false;}
