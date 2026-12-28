@@ -26,6 +26,12 @@ Stage 8 builds governed reporting on top of authoritative operational and ledger
 - Results are persisted in a tenant/company-scoped append-only result table and can be retrieved through an authorized API.
 - Execution is synchronous in the API request in this first cut; it is bounded by statement timeout and row cap. A distributed worker, cancellation, retry policy, result retention/cleanup, object storage and export formats are not yet implemented.
 
+## Batch 5 — KPI and dashboard governance (foundation/API implemented)
+- KPI definitions bind to a specific published report version and an approved measure (debit, credit or net); evaluation snapshots are immutable and traceable to a successful report run and period.
+- Dashboard definitions are versioned; widgets can reference only active, same-company reports or KPIs. Published dashboard versions are immutable.
+- KPI snapshots are append-only and all KPI/dashboard tables enforce tenant RLS and least-privilege runtime grants.
+- Dashboard rendering in the web client, scheduled KPI refresh, alert thresholds, cross-company consolidation and advanced visualization are not yet complete.
+
 ## Explicit non-goals of batch 1
 - No arbitrary SQL execution from user-provided report definitions.
 - No report rendering, query compiler, scheduler, export, dashboard designer, or BI engine is claimed complete.
