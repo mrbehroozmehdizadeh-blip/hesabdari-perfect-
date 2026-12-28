@@ -196,4 +196,5 @@ public static class SupplierCollaborationEndpoints
 }
 public sealed record CreateSupplierRequest(string? RequestNumber,string? RequestType,Guid SupplierPartnerId,string? Subject,string? Description,Guid? SourceContractId,Guid? SourceDocumentId,DateTimeOffset? DueAt);
 public sealed record SupplierMessage(string? Message,Guid? DocumentId);
-\npublic sealed record InviteSupplierPortalMember(Guid SupplierPartnerId,string? IdentityIssuer,string? IdentitySubject,string? Email,string? DisplayName);\n
+
+public sealed record InviteSupplierPortalMember(Guid SupplierPartnerId,string? IdentityIssuer,string? IdentitySubject,string? Email,string? DisplayName);
