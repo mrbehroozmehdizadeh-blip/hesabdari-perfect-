@@ -178,6 +178,7 @@ public static class AnalyticsReportEndpoints
                 if(!await rr.ReadAsync(ct))return Results.Conflict(new{error="گزارش نسخه منتشرشده و فعال ندارد."});
                 versionId=rr.GetGuid(0);parameterSchemaJson=rr.GetString(1);querySpecJson=rr.GetString(2);
                 var sensitivity=rr.GetString(3);
+                await rr.CloseAsync();
                 if(!await CanAccessSensitivity(c,tx,tenant,companyId,actor,sensitivity,ct))return Results.Forbid();
             }
             using(var schema=JsonDocument.Parse(parameterSchemaJson)){
