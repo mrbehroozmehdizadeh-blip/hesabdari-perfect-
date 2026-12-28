@@ -69,3 +69,13 @@ Existing integration points verified on the stage-5 baseline:
 ## First implementation boundary
 
 Batch 29 should begin with a schema/API slice for CRM contacts, leads, opportunities, pipeline stages, and activities, reusing `business_partners`. The first vertical slice must include tenant/company isolation, permissions, audit, duplicate protection, and tests before frontend expansion.
+
+### Batch 34 — Supplier collaboration and federated portal
+- Supplier portal memberships map an external identity issuer + subject to an existing supplier business partner. No local passwords, reusable invitation tokens, or duplicated supplier master records are stored.
+- Company administrators can invite, activate, and revoke supplier identities using the dedicated portal permission.
+- Company-side supplier collaboration requests support RFQ, document, quality, delivery, and general request categories, linked to existing contracts and registered documents.
+- Supplier portal identities see only requests addressed to their linked supplier partner and can append responses; internal users can create requests and reply.
+- Messages and lifecycle history are append-only; memberships and requests are tenant/company scoped with forced RLS and least-privilege grants.
+- External identity issuer/subject must be validated by the configured authentication provider. This module does not implement identity proofing, MFA, or an identity provider itself.
+- Binary attachment transfer remains dependent on the document storage adapter; messages can link only to registered documents.
+- Acceptance still requires end-to-end testing against the production identity provider and review of supplier-user access policies.
