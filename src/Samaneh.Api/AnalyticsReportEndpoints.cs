@@ -123,7 +123,7 @@ public static class AnalyticsReportEndpoints
                 cmd.Parameters.AddWithValue("parameters",input.ParameterSchema.GetRawText());cmd.Parameters.AddWithValue("output",input.OutputSchema.GetRawText());
                 cmd.Parameters.AddWithValue("actor",actor);await cmd.ExecuteNonQueryAsync(ct);
             }
-            await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_REPORT_VERSION_CREATED","ANALYTICS_REPORT_VERSION",id,new{reportId,version,source="general_ledger"},ct);
+            await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_REPORT_VERSION_CREATED","ANALYTICS_REPORT_VERSION",id,new{reportId,version,source=input.QuerySpec.GetProperty("source").GetString()},ct);
             await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/analytics/reports/{reportId}/versions/{id}",new{id,reportId,version,status="DRAFT"});
         });
 
@@ -186,11 +186,16 @@ public static class AnalyticsReportEndpoints
                     return Results.ValidationProblem(new Dictionary<string,string[]>{{"parameters",[parameterError!]}});
             }
             using var querySpec=JsonDocument.Parse(querySpecJson);
+            var sourceCode=querySpec.RootElement.GetProperty("source").GetString()!;
             var dimensions=querySpec.RootElement.GetProperty("dimensions");
             var measures=querySpec.RootElement.GetProperty("measures");
             var includeAccount=dimensions.EnumerateArray().Any(x=>x.GetString()=="account");
+            var includeItem=dimensions.EnumerateArray().Any(x=>x.GetString()=="item");
+            var includeWarehouse=dimensions.EnumerateArray().Any(x=>x.GetString()=="warehouse");
             var requestedMeasures=measures.EnumerateArray().Select(x=>x.GetString()!).ToHashSet(StringComparer.Ordinal);
             var asOfDate=DateOnly.ParseExact(input.Parameters.GetProperty("asOfDate").GetString()!,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+            if(sourceCode=="inventory_movements" &&
+               !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct))return Results.Forbid();
             var id=Guid.NewGuid();
             await using(var cmd=new NpgsqlCommand("""
                 INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters)
@@ -209,30 +214,58 @@ public static class AnalyticsReportEndpoints
             var rows=new List<Dictionary<string,object?>>();
             var succeeded=false;
             try{
-                var sql=includeAccount?"""
-                    SELECT a.account_code,a.account_name,COALESCE(sum(gl.debit_amount),0),COALESCE(sum(gl.credit_amount),0),
-                           COALESCE(sum(gl.debit_amount-gl.credit_amount),0)
-                      FROM general_ledger_lines gl
-                      JOIN accounts a ON a.tenant_id=gl.tenant_id AND a.company_id=gl.company_id AND a.id=gl.account_id
-                     WHERE gl.tenant_id=@t AND gl.company_id=@c AND gl.entry_date<=@asOfDate
-                     GROUP BY a.account_code,a.account_name ORDER BY a.account_code LIMIT 1001
-                    """:"""
-                    SELECT COALESCE(sum(gl.debit_amount),0),COALESCE(sum(gl.credit_amount),0),
-                           COALESCE(sum(gl.debit_amount-gl.credit_amount),0)
-                      FROM general_ledger_lines gl
-                     WHERE gl.tenant_id=@t AND gl.company_id=@c AND gl.entry_date<=@asOfDate LIMIT 1001
-                    """;
+                string sql;
+                if(sourceCode=="general_ledger"){
+                    sql=includeAccount?"""
+                        SELECT a.account_code,a.account_name,COALESCE(sum(gl.debit_amount),0),COALESCE(sum(gl.credit_amount),0),
+                               COALESCE(sum(gl.debit_amount-gl.credit_amount),0)
+                          FROM general_ledger_lines gl
+                          JOIN accounts a ON a.tenant_id=gl.tenant_id AND a.company_id=gl.company_id AND a.id=gl.account_id
+                         WHERE gl.tenant_id=@t AND gl.company_id=@c AND gl.entry_date<=@asOfDate
+                         GROUP BY a.account_code,a.account_name ORDER BY a.account_code LIMIT 1001
+                        """:"""
+                        SELECT COALESCE(sum(gl.debit_amount),0),COALESCE(sum(gl.credit_amount),0),
+                               COALESCE(sum(gl.debit_amount-gl.credit_amount),0)
+                          FROM general_ledger_lines gl
+                         WHERE gl.tenant_id=@t AND gl.company_id=@c AND gl.entry_date<=@asOfDate LIMIT 1001
+                        """;
+                }else{
+                    var itemColumns=includeItem?"i.item_code,i.item_name,":"";
+                    var warehouseColumns=includeWarehouse?"w.warehouse_code,w.warehouse_name,":"";
+                    var groupColumns=string.Join(",",new[]{includeItem?"i.item_code":null,includeItem?"i.item_name":null,
+                        includeWarehouse?"w.warehouse_code":null,includeWarehouse?"w.warehouse_name":null}.Where(x=>x is not null));
+                    var projection=itemColumns+warehouseColumns;
+                    sql=$"""
+                        SELECT {projection}COALESCE(sum(m.quantity_delta),0),COALESCE(sum(m.quantity_delta*m.unit_cost),0)
+                          FROM inventory_stock_movements m
+                          JOIN inventory_documents d ON d.tenant_id=m.tenant_id AND d.company_id=m.company_id AND d.id=m.document_id
+                          JOIN inventory_items i ON i.tenant_id=m.tenant_id AND i.company_id=m.company_id AND i.id=m.item_id
+                          JOIN inventory_warehouses w ON w.tenant_id=m.tenant_id AND w.company_id=m.company_id AND w.id=m.warehouse_id
+                         WHERE m.tenant_id=@t AND m.company_id=@c AND d.document_status='POSTED' AND d.document_date<=@asOfDate
+                         {(groupColumns.Length>0?$"GROUP BY {groupColumns} ORDER BY {groupColumns}":"")} LIMIT 1001
+                        """;
+                }
                 await using var query=new NpgsqlCommand(sql,c,tx){CommandTimeout=20};
                 query.Parameters.AddWithValue("t",tenant);query.Parameters.AddWithValue("c",companyId);query.Parameters.AddWithValue("asOfDate",asOfDate);
                 await using var reader=await query.ExecuteReaderAsync(ct);
                 while(await reader.ReadAsync(ct)){
                     if(rows.Count>=1000)throw new InvalidOperationException("REPORT_ROW_LIMIT");
-                    var debit=reader.GetDecimal(includeAccount?2:0);var credit=reader.GetDecimal(includeAccount?3:1);var net=reader.GetDecimal(includeAccount?4:2);
                     var row=new Dictionary<string,object?>();
-                    if(includeAccount){row["accountCode"]=reader.GetString(0);row["accountName"]=reader.GetString(1);}
-                    if(requestedMeasures.Contains("debit"))row["debit"]=debit;
-                    if(requestedMeasures.Contains("credit"))row["credit"]=credit;
-                    if(requestedMeasures.Contains("net"))row["net"]=net;
+                    if(sourceCode=="general_ledger"){
+                        var offset=includeAccount?2:0;
+                        if(includeAccount){row["accountCode"]=reader.GetString(0);row["accountName"]=reader.GetString(1);}
+                        var debit=reader.GetDecimal(offset);var credit=reader.GetDecimal(offset+1);var net=reader.GetDecimal(offset+2);
+                        if(requestedMeasures.Contains("debit"))row["debit"]=debit;
+                        if(requestedMeasures.Contains("credit"))row["credit"]=credit;
+                        if(requestedMeasures.Contains("net"))row["net"]=net;
+                    }else{
+                        var offset=0;
+                        if(includeItem){row["itemCode"]=reader.GetString(offset++);row["itemName"]=reader.GetString(offset++);}
+                        if(includeWarehouse){row["warehouseCode"]=reader.GetString(offset++);row["warehouseName"]=reader.GetString(offset++);}
+                        var quantity=reader.GetDecimal(offset);var value=reader.GetDecimal(offset+1);
+                        if(requestedMeasures.Contains("quantity"))row["quantity"]=quantity;
+                        if(requestedMeasures.Contains("inventoryValue"))row["inventoryValue"]=value;
+                    }
                     rows.Add(row);
                 }
                 await reader.CloseAsync();
@@ -367,23 +400,34 @@ public static class AnalyticsReportEndpoints
     private static bool ValidateAllowlistedSpec(JsonElement spec,out string? error)
     {
         error=null;
-        if(spec.ValueKind!=JsonValueKind.Object||!spec.TryGetProperty("source",out var source)||source.ValueKind!=JsonValueKind.String||source.GetString()!="general_ledger"||
+        if(spec.ValueKind!=JsonValueKind.Object||!spec.TryGetProperty("source",out var source)||source.ValueKind!=JsonValueKind.String||
            !spec.TryGetProperty("dimensions",out var dimensions)||dimensions.ValueKind!=JsonValueKind.Array||
            !spec.TryGetProperty("measures",out var measures)||measures.ValueKind!=JsonValueKind.Array)
-        {error="در این نسخه فقط منبع general_ledger با ابعاد و سنجه‌های مجاز پشتیبانی می‌شود.";return false;}
-        var allowedDimensions=new HashSet<string>{"account"};
-        var allowedMeasures=new HashSet<string>{"debit","credit","net"};
-        if(dimensions.GetArrayLength()>1||measures.GetArrayLength() is <1 or >3||
-           dimensions.EnumerateArray().Any(x=>x.ValueKind!=JsonValueKind.String||!allowedDimensions.Contains(x.GetString()!))||
-           measures.EnumerateArray().Any(x=>x.ValueKind!=JsonValueKind.String||!allowedMeasures.Contains(x.GetString()!)))
-        {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست.";return false;}
+        {error="منبع، ابعاد و سنجه‌های گزارش باید به‌صورت ساختاریافته تعیین شوند.";return false;}
+        var sourceCode=source.GetString();
+        HashSet<string> allowedDimensions;
+        HashSet<string> allowedMeasures;
+        int maxDimensions;
+        if(sourceCode=="general_ledger"){
+            allowedDimensions=new HashSet<string>{"account"};allowedMeasures=new HashSet<string>{"debit","credit","net"};maxDimensions=1;
+        }else if(sourceCode=="inventory_movements"){
+            allowedDimensions=new HashSet<string>{"item","warehouse"};allowedMeasures=new HashSet<string>{"quantity","inventoryValue"};maxDimensions=2;
+        }else{
+            error="منبع گزارش در فهرست مجاز نیست.";return false;
+        }
+        var dimensionValues=dimensions.EnumerateArray().ToArray();
+        var measureValues=measures.EnumerateArray().ToArray();
+        if(dimensionValues.Length>maxDimensions||measureValues.Length is <1 or >3||
+           dimensionValues.Any(x=>x.ValueKind!=JsonValueKind.String||!allowedDimensions.Contains(x.GetString()!))||
+           measureValues.Any(x=>x.ValueKind!=JsonValueKind.String||!allowedMeasures.Contains(x.GetString()!))||
+           dimensionValues.Select(x=>x.GetString()).Distinct(StringComparer.Ordinal).Count()!=dimensionValues.Length||
+           measureValues.Select(x=>x.GetString()).Distinct(StringComparer.Ordinal).Count()!=measureValues.Length)
+        {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست یا تکراری است.";return false;}
         if(spec.EnumerateObject().Any(p=>p.Name is not ("source" or "dimensions" or "measures")))
         {error="ویژگی ناشناخته در مشخصات گزارش مجاز نیست.";return false;}
         return true;
-
-
-
     }
+
     private static byte[] BuildXlsx(string json)
     {
         XNamespace main="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
