@@ -130,7 +130,7 @@ public static class AnalyticsKpiEndpoints
                     history.Parameters.AddWithValue("t",tenant);history.Parameters.AddWithValue("c",companyId);
                     history.Parameters.AddWithValue("id",alertId);history.Parameters.AddWithValue("actor",actor);await history.ExecuteNonQueryAsync(ct);
                 }
-                await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_ALERT_TRIGGERED",alertId,new{kpiId,snapshotId=id,ruleId=rule.Id,value=total,threshold=rule.Threshold},ct);
+                await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_ALERT_TRIGGERED","ANALYTICS_KPI_ALERT",alertId,new{kpiId,snapshotId=id,ruleId=rule.Id,value=total,threshold=rule.Threshold},ct);
             }
             await Audit(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_EVALUATED","ANALYTICS_KPI_SNAPSHOT",id,new{kpiId,input.ReportRunId,input.PeriodStart,input.PeriodEnd,value=total,alertsTriggered=alertRules.Count(r=>(r.Operator=="ABOVE"?total>r.Threshold:total<r.Threshold))},ct);
             await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/analytics/kpis/{kpiId}/snapshots/{id}",new{id,kpiId,value=total,input.PeriodStart,input.PeriodEnd});
