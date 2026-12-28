@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using System.Text;
+using System.IO.Compression;
+using System.Xml.Linq;
 using System.Text.Json;
 using Npgsql;
 
@@ -287,6 +289,17 @@ public static class AnalyticsReportEndpoints
                 resultRowCount=r.IsDBNull(10)?(long?)null:r.GetInt64(10),errorCode=r.IsDBNull(11)?null:r.GetString(11)};
             await r.CloseAsync();await tx.CommitAsync(ct);return Results.Ok(row);
         });
+        group.MapGet("/runs/{runId:guid}/export.xlsx", async Task<IResult> (Guid companyId, Guid runId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
+        {
+            if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+            await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
+            if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"REPORT_RUN",ct))return Results.Forbid();
+            await using var cmd=new NpgsqlCommand("SELECT result_json::text FROM analytics_report_run_results WHERE tenant_id=@t AND company_id=@c AND run_id=@id",c,tx);
+            cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);cmd.Parameters.AddWithValue("id",runId);
+            var json=await cmd.ExecuteScalarAsync(ct) as string;await tx.CommitAsync(ct);if(json is null)return Results.NotFound();
+            return Results.File(BuildXlsx(json),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"report-{runId}.xlsx");
+        });
+
         group.MapGet("/runs/{runId:guid}/export.csv", async Task<IResult> (Guid companyId, Guid runId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
         {
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
@@ -323,6 +336,68 @@ public static class AnalyticsReportEndpoints
 
 
 
+    }
+    private static byte[] BuildXlsx(string json)
+    {
+        XNamespace main="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        XNamespace rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        XNamespace packageRel="http://schemas.openxmlformats.org/package/2006/relationships";
+        XNamespace content="http://schemas.openxmlformats.org/package/2006/content-types";
+        using var document=JsonDocument.Parse(json);
+        var columns=document.RootElement.GetArrayLength()>0?document.RootElement[0].EnumerateObject().Select(p=>p.Name).ToArray():Array.Empty<string>();
+        var sheetData=new XElement(main+"sheetData");
+        var header=new XElement(main+"row",new XAttribute("r",1));
+        for(var i=0;i<columns.Length;i++)header.Add(new XElement(main+"c",new XAttribute("r",ExcelCell(i+1,1)),new XAttribute("t","inlineStr"),
+            new XElement(main+"is",new XElement(main+"t",new XAttribute(XNamespace.Xml+"space","preserve"),columns[i]))));
+        sheetData.Add(header);
+        var rowNumber=2;
+        foreach(var row in document.RootElement.EnumerateArray()){
+            var xmlRow=new XElement(main+"row",new XAttribute("r",rowNumber));
+            for(var i=0;i<columns.Length;i++){
+                if(!row.TryGetProperty(columns[i],out var value))continue;
+                var cellRef=ExcelCell(i+1,rowNumber);
+                if(value.ValueKind==JsonValueKind.Number&&value.TryGetDecimal(out var number))
+                    xmlRow.Add(new XElement(main+"c",new XAttribute("r",cellRef),new XElement(main+"v",number.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+                else if(value.ValueKind==JsonValueKind.True||value.ValueKind==JsonValueKind.False)
+                    xmlRow.Add(new XElement(main+"c",new XAttribute("r",cellRef),new XAttribute("t","b"),new XElement(main+"v",value.ValueKind==JsonValueKind.True?"1":"0")));
+                else
+                    xmlRow.Add(new XElement(main+"c",new XAttribute("r",cellRef),new XAttribute("t","inlineStr"),
+                        new XElement(main+"is",new XElement(main+"t",new XAttribute(XNamespace.Xml+"space","preserve"),value.ToString()))));
+            }
+            sheetData.Add(xmlRow);rowNumber++;
+        }
+        var worksheet=new XDocument(new XElement(main+"worksheet",sheetData));
+        var workbook=new XDocument(new XElement(main+"workbook",new XAttribute(XNamespace.Xmlns+"r",rel),
+            new XElement(main+"sheets",new XElement(main+"sheet",new XAttribute("name","Report"),new XAttribute("sheetId",1),new XAttribute(rel+"id","rId1")))));
+        var workbookRels=new XDocument(new XElement(packageRel+"Relationships",
+            new XElement(packageRel+"Relationship",new XAttribute("Id","rId1"),new XAttribute("Type","http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"),new XAttribute("Target","worksheets/sheet1.xml"))));
+        var rootRels=new XDocument(new XElement(packageRel+"Relationships",
+            new XElement(packageRel+"Relationship",new XAttribute("Id","rId1"),new XAttribute("Type","http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"),new XAttribute("Target","xl/workbook.xml"))));
+        var types=new XDocument(new XElement(content+"Types",
+            new XElement(content+"Default",new XAttribute("Extension","rels"),new XAttribute("ContentType","application/vnd.openxmlformats-package.relationships+xml")),
+            new XElement(content+"Default",new XAttribute("Extension","xml"),new XAttribute("ContentType","application/xml")),
+            new XElement(content+"Override",new XAttribute("PartName","/xl/workbook.xml"),new XAttribute("ContentType","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")),
+            new XElement(content+"Override",new XAttribute("PartName","/xl/worksheets/sheet1.xml"),new XAttribute("ContentType","application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))));
+        using var memory=new MemoryStream();
+        using(var archive=new ZipArchive(memory,ZipArchiveMode.Create,true)){
+            WriteXlsxPart(archive,"[Content_Types].xml",types);
+            WriteXlsxPart(archive,"_rels/.rels",rootRels);
+            WriteXlsxPart(archive,"xl/workbook.xml",workbook);
+            WriteXlsxPart(archive,"xl/_rels/workbook.xml.rels",workbookRels);
+            WriteXlsxPart(archive,"xl/worksheets/sheet1.xml",worksheet);
+        }
+        return memory.ToArray();
+    }
+    private static string ExcelCell(int column,int row)
+    {
+        var name="";
+        while(column>0){var remainder=(column-1)%26;name=(char)('A'+remainder)+name;column=(column-1)/26;}
+        return name+row.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+    private static void WriteXlsxPart(ZipArchive archive,string path,XDocument document)
+    {
+        var entry=archive.CreateEntry(path,CompressionLevel.Optimal);
+        using var stream=entry.Open();document.Save(stream);
     }
     private static string CsvEscape(string value)
     {
