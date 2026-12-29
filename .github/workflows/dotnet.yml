@@ -74,6 +74,7 @@ jobs:
           psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f database/tests/production_cost_snapshot_reconciliation_invariants.sql
           psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f database/tests/production_wip_source_ledger_reconciliation_invariants.sql
           psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f database/tests/production_wip_period_provenance_invariants.sql
+          psql -h localhost -U samaneh_ci -d samaneh_api_test -v ON_ERROR_STOP=1 -f database/tests/production_wip_reversal_provenance_invariants.sql
       - name: Test
         env:
           SAMANEH_ACCOUNT_TEST_CONNECTION: Host=localhost;Port=5432;Database=samaneh_api_test;Username=samaneh_ci;Password=ci-test-password
