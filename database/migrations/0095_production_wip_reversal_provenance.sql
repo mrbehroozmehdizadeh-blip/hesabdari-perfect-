@@ -97,6 +97,10 @@ BEGIN
     RAISE EXCEPTION 'WIP reversal journal currency must match its source journal';
   END IF;
 
+  IF length(btrim(coalesce(NEW.description,'')))=0 THEN
+    RAISE EXCEPTION 'A specific reason is required to reverse a production WIP journal';
+  END IF;
+
   IF EXISTS(
     SELECT 1 FROM production_wip_events e
      WHERE e.tenant_id=NEW.tenant_id AND e.company_id=NEW.company_id
@@ -112,7 +116,7 @@ BEGIN
   ) VALUES(
     reversal_event_id,NEW.tenant_id,NEW.company_id,source_batch_id,'REVERSAL',
     NEW.id,source_amount,source_event_id,
-    left(coalesce(nullif(btrim(NEW.description),''),'Journal reversal '||NEW.entry_number),500)
+    left(btrim(NEW.description),500)
   );
 
   NEW.source_production_wip_event_id:=reversal_event_id;
