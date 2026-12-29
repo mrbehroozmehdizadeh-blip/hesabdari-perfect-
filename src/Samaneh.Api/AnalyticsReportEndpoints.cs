@@ -30,6 +30,7 @@ public static class AnalyticsReportEndpoints
             var canInventory = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "INVENTORY_READ", ct);
             var canPayroll = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "PAYROLL_READ", ct);
             var canInvoices = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "INVOICES_READ", ct);
+            var canTreasury = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "TREASURY_READ", ct);
             await using var cmd = new NpgsqlCommand("""
                 SELECT d.id,d.report_code,d.report_name,d.description,d.category,d.sensitivity,d.status,d.current_version,d.owner_user_id,d.created_at,d.updated_at
                   FROM analytics_report_definitions d
@@ -49,6 +50,10 @@ public static class AnalyticsReportEndpoints
                        SELECT 1 FROM analytics_report_versions v
                         WHERE v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
                           AND v.status='PUBLISHED' AND v.query_spec->>'source'='invoice_aging'))
+                   AND (@canTreasury OR NOT EXISTS(
+                       SELECT 1 FROM analytics_report_versions v
+                        WHERE v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
+                          AND v.status='PUBLISHED' AND v.query_spec->>'source'='treasury_instruments'))
                  ORDER BY d.category,d.report_code LIMIT 500
                 """, c, tx);
             cmd.Parameters.AddWithValue("t", tenant); cmd.Parameters.AddWithValue("c", companyId);
@@ -59,6 +64,7 @@ public static class AnalyticsReportEndpoints
             cmd.Parameters.AddWithValue("canInventory", canInventory);
             cmd.Parameters.AddWithValue("canPayroll", canPayroll);
             cmd.Parameters.AddWithValue("canInvoices", canInvoices);
+            cmd.Parameters.AddWithValue("canTreasury", canTreasury);
             var rows = new List<object>();
             await using (var r = await cmd.ExecuteReaderAsync(ct))
                 while (await r.ReadAsync(ct)) rows.Add(new { id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
