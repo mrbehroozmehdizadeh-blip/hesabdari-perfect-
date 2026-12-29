@@ -409,7 +409,7 @@ public static class AnalyticsReportEndpoints
                         if(requestedMeasures.Contains("employer_contributions"))row["employer_contributions"]=employer;
                         if(requestedMeasures.Contains("net_pay"))row["net_pay"]=net;
                         if(requestedMeasures.Contains("employee_count"))row["employee_count"]=employees;
-                    }else{
+                    }else if(sourceCode=="invoice_aging"){
                         var count=reader.GetInt64(3);var invoiced=reader.GetDecimal(4);var settled=reader.GetDecimal(5);
                         var outstanding=reader.GetDecimal(6);var overdue=reader.GetDecimal(7);
                         row["invoiceType"]=reader.GetString(0);row["currencyCode"]=reader.GetString(1);row["agingBucket"]=reader.GetString(2);
@@ -418,6 +418,14 @@ public static class AnalyticsReportEndpoints
                         if(requestedMeasures.Contains("settled_amount"))row["settled_amount"]=settled;
                         if(requestedMeasures.Contains("outstanding_amount"))row["outstanding_amount"]=outstanding;
                         if(requestedMeasures.Contains("overdue_amount"))row["overdue_amount"]=overdue;
+                    }else{
+                        var count=reader.GetInt64(4);var face=reader.GetDecimal(5);var allocated=reader.GetDecimal(6);var unallocated=reader.GetDecimal(7);
+                        row["instrumentType"]=reader.GetString(0);row["currencyCode"]=reader.GetString(1);
+                        row["maturityBucket"]=reader.GetString(2);row["instrumentStatus"]=reader.GetString(3);
+                        if(requestedMeasures.Contains("instrument_count"))row["instrument_count"]=count;
+                        if(requestedMeasures.Contains("face_amount"))row["face_amount"]=face;
+                        if(requestedMeasures.Contains("allocated_amount"))row["allocated_amount"]=allocated;
+                        if(requestedMeasures.Contains("unallocated_amount"))row["unallocated_amount"]=unallocated;
                     }
                     rows.Add(row);
                 }
