@@ -74,6 +74,15 @@ BEGIN
     RAISE EXCEPTION 'Effective-dated UOM conversion guards are missing';
   END IF;
 
+  IF NOT EXISTS(
+    SELECT 1 FROM pg_trigger
+     WHERE tgname='trg_prod_consumption_document_posted'
+       AND NOT tgisinternal AND tgenabled<>'D'
+       AND tgdeferrable AND tginitdeferred
+  ) THEN
+    RAISE EXCEPTION 'Consumption source document must be verified as posted at transaction commit';
+  END IF;
+
   SELECT pg_get_functiondef(p.oid) INTO uom_guard
     FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
    WHERE n.nspname='public' AND p.proname='guard_production_material_consumption_units';
