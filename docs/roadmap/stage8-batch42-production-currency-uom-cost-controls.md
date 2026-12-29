@@ -9,6 +9,7 @@
 - Production material consumption records retain entered quantity/unit, normalized stock quantity, conversion factor, conversion record, and functional currency.
 - Item-specific UOM conversions are effective-dated, append-only, target the item's stock unit, and reject overlapping validity periods.
 - The production consumption API accepts an optional unit code, resolves the effective item conversion for the document date, and uses the normalized stock quantity for reservations, physical stock, issue documents, and costing.
+- A deferred constraint trigger requires the source issue document to be POSTED at transaction commit, matching the API's single-transaction draft-to-post lifecycle.
 - WIP batches retain an immutable snapshot of the company functional currency.
 - Existing callers remain compatible: omitted source currency defaults to the functional currency; omitted consumption unit defaults to the item's stock unit.
 
