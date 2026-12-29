@@ -253,6 +253,8 @@ public static class AnalyticsReportEndpoints
                !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"PAYROLL_READ",ct))return Results.Forbid();
             if(sourceCode=="invoice_aging" &&
                !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct))return Results.Forbid();
+            if(sourceCode=="treasury_instruments" &&
+               !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"TREASURY_READ",ct))return Results.Forbid();
             var id=Guid.NewGuid();
             await using(var cmd=new NpgsqlCommand("""
                 INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters)
@@ -559,6 +561,10 @@ public static class AnalyticsReportEndpoints
             allowedDimensions=new HashSet<string>{"invoice_type","currency","aging_bucket"};
             allowedMeasures=new HashSet<string>{"invoice_count","invoiced_amount","settled_amount","outstanding_amount","overdue_amount"};
             maxDimensions=3;
+        }else if(sourceCode=="treasury_instruments"){
+            allowedDimensions=new HashSet<string>{"instrument_type","currency","maturity_bucket","instrument_status"};
+            allowedMeasures=new HashSet<string>{"instrument_count","face_amount","allocated_amount","unallocated_amount"};
+            maxDimensions=4;
         }else{
             error="منبع گزارش در فهرست مجاز نیست.";return false;
         }
@@ -573,8 +579,11 @@ public static class AnalyticsReportEndpoints
              !dimensionValues.Any(x=>x.GetString()=="period") || !dimensionValues.Any(x=>x.GetString()=="currency")))||
            (sourceCode=="invoice_aging" && (dimensionValues.Length!=3 ||
              !dimensionValues.Any(x=>x.GetString()=="invoice_type") || !dimensionValues.Any(x=>x.GetString()=="currency") ||
-             !dimensionValues.Any(x=>x.GetString()=="aging_bucket"))))
-        {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست، تکراری است یا برای حقوق و دستمزد باید دوره و ارز هر دو مشخص شوند.";return false;}
+             !dimensionValues.Any(x=>x.GetString()=="aging_bucket"))) ||
+           (sourceCode=="treasury_instruments" && (dimensionValues.Length!=4 ||
+             !dimensionValues.Any(x=>x.GetString()=="instrument_type") || !dimensionValues.Any(x=>x.GetString()=="currency") ||
+             !dimensionValues.Any(x=>x.GetString()=="maturity_bucket") || !dimensionValues.Any(x=>x.GetString()=="instrument_status"))))
+        {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست، تکراری است یا ابعاد اجباری منبع رعایت نشده است.";return false;}
         if(spec.EnumerateObject().Any(p=>p.Name is not ("source" or "dimensions" or "measures")))
         {error="ویژگی ناشناخته در مشخصات گزارش مجاز نیست.";return false;}
         return true;
@@ -656,6 +665,7 @@ public static class AnalyticsReportEndpoints
             "inventory_movements"=>new[]{"itemCode","itemName","warehouseCode","warehouseName","quantity","inventory_value"},
             "payroll_summary"=>new[]{"periodCode","periodStart","periodEnd","currencyCode","gross_earnings","employee_deductions","income_tax","employer_contributions","net_pay","employee_count"},
             "invoice_aging"=>new[]{"invoiceType","currencyCode","agingBucket","invoice_count","invoiced_amount","settled_amount","outstanding_amount","overdue_amount"},
+            "treasury_instruments"=>new[]{"instrumentType","currencyCode","maturityBucket","instrumentStatus","instrument_count","face_amount","allocated_amount","unallocated_amount"},
             _=>Array.Empty<string>()
         };
         var invoiceSource=sourceCode=="invoice_aging";
