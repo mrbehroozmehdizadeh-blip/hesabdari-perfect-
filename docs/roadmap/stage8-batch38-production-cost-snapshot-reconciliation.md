@@ -1,6 +1,6 @@
 # Stage 8 — Batch 38: enforce production cost snapshot reconciliation
 
-Status: implementation committed; CI verification pending.
+Status: implementation committed; migration sequence corrected; CI verification pending.
 
 ## Objective
 
@@ -8,7 +8,7 @@ Prevent an immutable production cost-variance snapshot from being recorded with 
 
 ## Delivered
 
-- Added migration `0044_production_cost_snapshot_reconciliation.sql`.
+- Added migration `0092_production_cost_snapshot_reconciliation.sql`.
 - Replaced the prior append-only trigger function with a stricter insert guard; updates and deletes remain prohibited.
 - On snapshot insertion, the database now verifies:
   - The WIP batch belongs to the same tenant, company and production order as the snapshot.
