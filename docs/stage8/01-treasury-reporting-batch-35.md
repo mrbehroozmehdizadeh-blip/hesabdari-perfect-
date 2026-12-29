@@ -46,3 +46,23 @@ Each report must require an explicit as-of date. Monetary reports must require o
 
 ## Scope boundary
 This batch adds reporting only. Asynchronous workers, PDF export, dashboard designer, forecasting, consolidation and FX translation remain separate batches. No PR is merged and `main` is not changed by this branch.
+
+
+## Batch 35A implementation update — treasury instrument maturity
+
+Implemented on this branch:
+- Added the fixed allowlisted `treasury_instruments` analytics source with mandatory `instrument_type`, `currency`, `maturity_bucket` and `instrument_status` dimensions.
+- Reports only active instrument states already defined by the treasury state machine: `RECEIVED`, `DEPOSITED`, and `ISSUED`. Cleared, paid, bounced and cancelled instruments are excluded from active maturity exposure.
+- Uses the existing immutable instrument and allocation tables. Reversed allocations are excluded by joining the append-only allocation-reversal ledger.
+- Reports instrument count, face amount, active allocated amount and unallocated amount separately. Currency is always a grouping dimension; no cross-currency total is produced.
+- Requires an explicit `asOfDate`; uses parameterized SQL, the existing 15-second statement timeout and 1,000-row cap.
+- Enforces `TREASURY_READ` at version creation, publication, execution, catalog visibility and downstream report/KPI/dashboard access checks.
+- Added migration 0089 for treasury analytics indexes and a PostgreSQL SQL-plan invariant test wired into .NET CI.
+
+Explicitly not delivered in Batch 35A:
+- Bank/cash position is not inferred from instrument face values. The next sub-batch must use the authoritative latest bank statement closing balance per bank account, with a deterministic tie-breaker and reconciliation against the bank reconciliation workspace.
+- KPI measure units and alert thresholds for the new treasury measures still need explicit currency-safe validation.
+- API end-to-end authorization, partial-allocation/reversal reconciliation, and load tests remain required before acceptance.
+- The full report authoring/publishing/execution/export path is available through the existing analytics engine; no separate treasury-only execution path was introduced.
+
+CI acceptance is pending for the latest branch head. This batch is not marked accepted or production-complete, and `main` remains untouched.
