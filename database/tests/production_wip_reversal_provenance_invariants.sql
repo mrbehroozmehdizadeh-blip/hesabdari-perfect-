@@ -42,6 +42,7 @@ BEGIN
      OR position('source_status<>''POSTED''' IN create_definition)=0
      OR position('source_batch_status<>''APPLIED''' IN create_definition)=0
      OR position('NEW.currency_code IS DISTINCT FROM source_currency' IN create_definition)=0
+     OR position('length(btrim(coalesce(NEW.description' IN create_definition)=0
      OR position('reversal_of_event_id' IN create_definition)=0
      OR position('NEW.source_production_wip_event_id:=reversal_event_id' IN create_definition)=0 THEN
     RAISE EXCEPTION 'WIP reversal creation guard is missing source, status, currency or event linkage checks';
