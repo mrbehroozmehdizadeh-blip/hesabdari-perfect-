@@ -74,6 +74,18 @@ BEGIN
     NEW.source_amount:=NEW.amount;
   END IF;
 
+  IF NOT EXISTS(
+       SELECT 1 FROM company_currencies
+        WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id
+          AND currency_code=NEW.source_currency_code AND is_active
+     ) OR NOT EXISTS(
+       SELECT 1 FROM company_currencies
+        WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id
+          AND currency_code=company_currency AND is_active
+     ) THEN
+    RAISE EXCEPTION 'Source and functional currencies must both be active for the company';
+  END IF;
+
   IF NEW.source_currency_code=company_currency THEN
     IF NEW.fx_rate_quote_id IS NOT NULL
        OR (NEW.applied_exchange_rate IS NOT NULL AND NEW.applied_exchange_rate<>1)
