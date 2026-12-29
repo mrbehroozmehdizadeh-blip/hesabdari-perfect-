@@ -17,7 +17,7 @@ BEGIN
  INTO event_count,invalid_wip_events,event_total
  FROM production_wip_events e JOIN journal_entries j ON j.tenant_id=e.tenant_id AND j.company_id=e.company_id AND j.id=e.journal_entry_id
  WHERE e.tenant_id=NEW.tenant_id AND e.company_id=NEW.company_id AND e.batch_id=NEW.id;
- IF event_count<>2 OR invalid_wip_events<>0 OR event_total IS DISTINCT FROM NEW.total_cost
+ IF event_count<>2 OR invalid_wip_events<>0 OR event_total IS DISTINCT FROM (NEW.total_cost * 2)
  OR NOT EXISTS(SELECT 1 FROM production_wip_events e WHERE e.tenant_id=NEW.tenant_id AND e.company_id=NEW.company_id AND e.batch_id=NEW.id AND e.event_type='ACCUMULATION' AND e.amount=NEW.total_cost)
  OR NOT EXISTS(SELECT 1 FROM production_wip_events e WHERE e.tenant_id=NEW.tenant_id AND e.company_id=NEW.company_id AND e.batch_id=NEW.id AND e.event_type='COMPLETION' AND e.amount=NEW.total_cost)
  THEN RAISE EXCEPTION 'WIP accumulation and completion events must match the applied batch and posted source journals'; END IF;
