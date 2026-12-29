@@ -37,10 +37,6 @@ BEGIN
     RAISE EXCEPTION 'WIP reversal event creation guard is missing';
   END IF;
 
-  FOREACH posting_trigger_type IN ARRAY ARRAY[1] LOOP
-    NULL;
-  END LOOP;
-
   IF position('NEW.reversal_of_journal_id' IN create_definition)=0
      OR position('source_event_id' IN create_definition)=0
      OR position('source_status<>''POSTED''' IN create_definition)=0
