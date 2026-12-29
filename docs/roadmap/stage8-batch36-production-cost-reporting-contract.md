@@ -1,6 +1,6 @@
 # Stage 8 — Batch 36: production and cost reporting contract
 
-Status: design and acceptance contract. This document does not claim that production-report APIs, SQL sources, UI, or automated tests have been implemented.
+Status: partially implemented; not accepted. The repository already contains production execution, material-consumption, finished-goods receipt, actual-cost, WIP-accounting and cost-variance snapshot migrations and API endpoints. This contract defines the wider Stage 8 reporting scope; the implementation inventory and remaining gaps below prevent partial functionality from being mistaken for completion.
 
 ## Objective
 
@@ -67,3 +67,28 @@ Add read-only, allowlisted reporting over production execution and costing recor
 ## Acceptance gate
 
 Batch 36 is not accepted until implementation and automated evidence exist for all applicable scenarios, results reconcile to their source modules and posted journal entries, CI is green on the latest head, and finance, production, security and operations reviews are recorded.
+
+
+## Implementation inventory observed on the Batch 36 branch
+
+The following artifacts are present in the repository and are part of the current implementation baseline:
+
+- Database migrations `0037`–`0043`: production planning/reservations, execution runs, material consumption, finished-goods receipts, actual labor/overhead cost links, WIP accounting and append-only cost-variance snapshots.
+- API endpoints: `ProductionEndpoints`, `ProductionExecutionEndpoints`, `ProductionMaterialConsumptionEndpoints`, `ProductionFinishedGoodsEndpoints`, `ProductionWipEndpoints` and `ProductionCostAnalysisEndpoints`.
+- Cost analysis currently exposes an order-level read endpoint and a final snapshot creation endpoint. The report includes planned versus actual material quantities/costs, material price/quantity variances, labor, overhead, total actual manufacturing cost, yield, output variance and WIP application status.
+- Database invariant scripts exist for production planning, execution, material consumption, finished goods, actual costs, WIP and cost-variance snapshot structures.
+- The snapshot table enforces tenant RLS, append-only behavior, WIP linkage, uniqueness by WIP batch and idempotency key.
+
+These artifacts establish that the Batch 36 work is not documentation-only. They do not by themselves establish full Stage 8 acceptance, end-to-end reconciliation, UI/report-catalog integration or production readiness.
+
+## Known remaining gaps before acceptance
+
+1. Add API integration tests for cost-analysis calculations, snapshot creation/replay/conflict behavior, permission denial and tenant/company isolation against PostgreSQL fixtures.
+2. Prove production-cost totals reconcile to posted material inventory movements, posted labor/overhead journal entries, WIP journals and finished-goods inventory valuation; explicitly test reversal and period-boundary behavior.
+3. Confirm that the current order-level cost analysis is consistent with the production execution cardinality and the approved costing policy; retain exact source lineage for each amount.
+4. Add report catalog/version publication and controlled execution integration, including source-permission checks on saved results and drill-through.
+5. Add bounded export and background execution only where report volume requires it; capture performance evidence under representative data volumes.
+6. Add a dedicated review of unit-of-measure and currency handling. Current production costing fields are numeric but the reporting contract requires incompatible units/currencies never be combined.
+7. Bring the cost-analysis workspace into the reporting UI and verify that displayed figures use the API response rather than mock/static data.
+
+CI status must be read from the exact latest commit. A running or previously successful workflow is not an acceptance result. Batch 36 remains partially implemented until all applicable acceptance scenarios have evidence and the finance, production, security and operations reviews are recorded.
