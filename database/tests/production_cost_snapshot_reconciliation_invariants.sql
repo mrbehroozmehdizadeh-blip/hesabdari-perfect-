@@ -54,8 +54,8 @@ BEGIN
      AND t.tgenabled <> 'D'
      AND p.proname = 'guard_production_cost_variance_snapshot_reconciled';
 
-  -- Row-level BEFORE INSERT OR UPDATE OR DELETE trigger: 1 + 4 + 16 + 8 = 29.
-  IF trigger_type IS DISTINCT FROM 29 THEN
+  -- Row-level BEFORE INSERT OR UPDATE OR DELETE trigger: ROW(1) + BEFORE(2) + INSERT(4) + DELETE(8) + UPDATE(16) = 31.
+  IF trigger_type IS DISTINCT FROM 31 THEN
     RAISE EXCEPTION 'Production variance snapshot trigger must guard row INSERT, UPDATE and DELETE';
   END IF;
 
