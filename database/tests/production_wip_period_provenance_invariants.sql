@@ -9,7 +9,7 @@ BEGIN
  FOREACH required_clause IN ARRAY ARRAY[
  'ct.fiscal_period_id','j.fiscal_period_id IS DISTINCT FROM ct.fiscal_period_id',
  'j.source_cost_transaction_id IS DISTINCT FROM ct.id','j.source_production_wip_event_id IS DISTINCT FROM e.id',
- 'j.entry_status<>''POSTED''','event_count<>2','event_total IS DISTINCT FROM NEW.total_cost',
+ 'j.entry_status<>''POSTED''','event_count<>2','event_total IS DISTINCT FROM (NEW.total_cost * 2)',
  'e.event_type=''ACCUMULATION''','e.event_type=''COMPLETION'''
  ] LOOP
  IF position(required_clause IN definition)=0 THEN RAISE EXCEPTION 'WIP period provenance guard is missing clause: %',required_clause; END IF;
