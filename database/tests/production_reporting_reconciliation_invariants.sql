@@ -61,7 +61,6 @@ BEGIN
     'fk_prod_wip_event_batch',
     'fk_prod_wip_event_journal',
     'uq_prod_wip_event_journal',
-    'uq_prod_wip_event_type',
     'fk_journal_source_production_wip_event'
   ] LOOP
     IF NOT EXISTS (
@@ -70,6 +69,20 @@ BEGIN
       RAISE EXCEPTION 'Production WIP journal provenance constraint % is missing', constraint_name;
     END IF;
   END LOOP;
+
+  -- Batch 41 replaces the former all-event unique constraint with partial
+  -- unique indexes: one original event per type and one reversal per source.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+     WHERE schemaname='public'
+       AND indexname='uq_prod_wip_original_event_type'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+     WHERE schemaname='public'
+       AND indexname='uq_prod_wip_event_reversed_once'
+  ) THEN
+    RAISE EXCEPTION 'Production WIP original/reversal uniqueness indexes are missing';
+  END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_indexes
