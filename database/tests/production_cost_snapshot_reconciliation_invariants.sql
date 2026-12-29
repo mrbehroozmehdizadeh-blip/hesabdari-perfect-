@@ -27,6 +27,8 @@ BEGIN
   FOREACH guard_clause IN ARRAY ARRAY[
     'TG_OP <> ''INSERT''',
     'source_record.batch_status <> ''APPLIED''',
+    'fr.execution_run_id = w.execution_run_id',
+    'fr.production_order_id = w.production_order_id',
     'NEW.execution_run_id IS DISTINCT FROM source_record.wip_execution_run_id',
     'NEW.planned_output_quantity IS DISTINCT FROM source_record.planned_quantity',
     'NEW.total_actual_manufacturing_cost IS DISTINCT FROM source_record.wip_total_cost',
