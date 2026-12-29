@@ -10,6 +10,7 @@ ALTER TABLE cost_transactions
   ADD COLUMN fx_rate_quote_id uuid,
   ADD COLUMN applied_exchange_rate numeric(28,12);
 
+ALTER TABLE cost_transactions DISABLE TRIGGER trg_cost_transaction_append_only;
 UPDATE cost_transactions ct
    SET source_currency_code=c.functional_currency,
        source_amount=ct.amount,
@@ -17,6 +18,8 @@ UPDATE cost_transactions ct
        applied_exchange_rate=1
   FROM companies c
  WHERE c.tenant_id=ct.tenant_id AND c.id=ct.company_id;
+
+ALTER TABLE cost_transactions ENABLE TRIGGER trg_cost_transaction_append_only;
 
 ALTER TABLE cost_transactions
   ALTER COLUMN source_currency_code SET NOT NULL,
@@ -201,6 +204,7 @@ ALTER TABLE production_material_consumption_lines
   ADD COLUMN unit_conversion_id uuid,
   ADD COLUMN functional_currency_code varchar(3);
 
+ALTER TABLE production_material_consumption_lines DISABLE TRIGGER trg_prod_material_line_append_only;
 UPDATE production_material_consumption_lines l
    SET entered_quantity=l.quantity,
        entered_unit_code=i.unit_code,
@@ -213,6 +217,8 @@ UPDATE production_material_consumption_lines l
  WHERE m.tenant_id=l.tenant_id AND m.company_id=l.company_id
    AND m.production_order_id=l.production_order_id
    AND m.id=l.production_order_material_id;
+
+ALTER TABLE production_material_consumption_lines ENABLE TRIGGER trg_prod_material_line_append_only;
 
 ALTER TABLE production_material_consumption_lines
   ALTER COLUMN entered_quantity SET NOT NULL,
@@ -309,10 +315,12 @@ CREATE TRIGGER trg_prod_material_consumption_units
 
 ALTER TABLE production_wip_batches
   ADD COLUMN functional_currency_code varchar(3);
+ALTER TABLE production_wip_batches DISABLE TRIGGER trg_prod_wip_batch_guard;
 UPDATE production_wip_batches b
    SET functional_currency_code=c.functional_currency
   FROM companies c
  WHERE c.tenant_id=b.tenant_id AND c.id=b.company_id;
+ALTER TABLE production_wip_batches ENABLE TRIGGER trg_prod_wip_batch_guard;
 ALTER TABLE production_wip_batches
   ALTER COLUMN functional_currency_code SET NOT NULL,
   ADD CONSTRAINT fk_prod_wip_functional_currency
