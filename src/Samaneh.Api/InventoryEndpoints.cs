@@ -12,6 +12,8 @@ public static class InventoryEndpoints
   group.MapPost("/documents",CreateDocument);
   group.MapPost("/documents/{documentId:guid}/post",PostDocument);
   group.MapGet("/movements",Movements);
+  group.MapGet("/items/{itemId:guid}/unit-conversions",ListUnitConversions);
+  group.MapPost("/items/{itemId:guid}/unit-conversions",CreateUnitConversion);
   group.MapGet("/items/{itemId:guid}/lots",ListLots);
   group.MapGet("/items/{itemId:guid}/serials",ListSerials);
   group.MapPost("/items/{itemId:guid}/lots",CreateLot);
@@ -31,6 +33,41 @@ public static class InventoryEndpoints
  {
   await using var cmd=new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,true)",c,tx);
   cmd.Parameters.AddWithValue("tenant",tenant.ToString());await cmd.ExecuteNonQueryAsync(ct);
+ }
+
+ private static async Task<IResult> ListUnitConversions(Guid companyId,Guid itemId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_UOM_CONVERSION_READ",ct))return Results.Forbid();
+  var rows=new List<object>();
+  await using(var q=new NpgsqlCommand("SELECT x.id,x.from_unit_code,x.to_unit_code,x.conversion_factor::text,x.effective_from,x.effective_to,x.source_reference,x.created_by,x.created_at FROM inventory_item_unit_conversions x JOIN inventory_items i ON i.tenant_id=x.tenant_id AND i.company_id=x.company_id AND i.id=x.item_id WHERE x.tenant_id=@t AND x.company_id=@c AND x.item_id=@item ORDER BY x.from_unit_code,x.effective_from DESC",c,tx))
+  {q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("item",itemId);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),fromUnitCode=r.GetString(1),stockUnitCode=r.GetString(2),conversionFactor=r.GetString(3),effectiveFrom=r.GetFieldValue<DateOnly>(4),effectiveTo=r.IsDBNull(5)?(DateOnly?)null:r.GetFieldValue<DateOnly>(5),sourceReference=r.GetString(6),createdBy=r.GetGuid(7),createdAt=r.GetDateTime(8)});}
+  await tx.CommitAsync(ct);return Results.Ok(rows);
+ }
+ private static async Task<IResult> CreateUnitConversion(Guid companyId,Guid itemId,InventoryUnitConversionInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
+  var from=(input.FromUnitCode??"").Trim().ToUpperInvariant();var reference=input.SourceReference?.Trim()??"";
+  if(from.Length is <1 or >24||input.ConversionFactor<=0||input.ConversionFactor!=decimal.Round(input.ConversionFactor,12)||input.EffectiveFrom==default||(input.EffectiveTo.HasValue&&input.EffectiveTo.Value<=input.EffectiveFrom)||reference.Length is <1 or >160)
+   return Results.BadRequest(new{error="واحد مبدأ، ضریب مثبت با حداکثر ۱۲ رقم اعشار، بازه اعتبار و مستند تبدیل معتبر الزامی است."});
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,tenant,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_UOM_CONVERSION_MANAGE",ct))return Results.Forbid();
+  string? stockUnit;
+  await using(var q=new NpgsqlCommand("SELECT unit_code FROM inventory_items WHERE tenant_id=@t AND company_id=@c AND id=@item AND is_active FOR KEY SHARE",c,tx))
+  {q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("item",itemId);stockUnit=await q.ExecuteScalarAsync(ct) as string;}
+  if(string.IsNullOrWhiteSpace(stockUnit))return Results.NotFound();
+  if(string.Equals(from,stockUnit,StringComparison.OrdinalIgnoreCase))return Results.BadRequest(new{error="واحد مبدأ و واحد پایه کالا یکسان هستند و به ضریب تبدیل نیاز ندارند."});
+  var id=Guid.NewGuid();
+  try
+  {
+   await using(var q=new NpgsqlCommand("INSERT INTO inventory_item_unit_conversions(id,tenant_id,company_id,item_id,from_unit_code,to_unit_code,conversion_factor,effective_from,effective_to,source_reference,created_by) VALUES(@id,@t,@c,@item,@from,@to,@factor,@start,@end,@source,@actor)",c,tx))
+   {q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("t",tenant);q.Parameters.AddWithValue("c",companyId);q.Parameters.AddWithValue("item",itemId);q.Parameters.AddWithValue("from",from);q.Parameters.AddWithValue("to",stockUnit);q.Parameters.AddWithValue("factor",input.ConversionFactor);q.Parameters.AddWithValue("start",input.EffectiveFrom);q.Parameters.AddWithValue("end",(object?)input.EffectiveTo??DBNull.Value);q.Parameters.AddWithValue("source",reference);q.Parameters.AddWithValue("actor",actor);await q.ExecuteNonQueryAsync(ct);}
+  }
+  catch(PostgresException e) when(e.SqlState==PostgresErrorCodes.UniqueViolation||e.SqlState=="P0001")
+  {return Results.Conflict(new{error="بازه تبدیل با رکورد موجود تداخل دارد یا برای این کالا معتبر نیست؛ برای اصلاح، رکورد جدید با تاریخ اعتبار غیرمتداخل ثبت کنید."});}
+  await Audit(c,tx,tenant,companyId,actor,"INVENTORY_UOM_CONVERSION_CREATED","INVENTORY_ITEM_UOM_CONVERSION",id,new{itemId,fromUnitCode=from,toUnitCode=stockUnit,input.ConversionFactor,input.EffectiveFrom,input.EffectiveTo,reference},ct);
+  await tx.CommitAsync(ct);return Results.Created($"/api/companies/{companyId}/inventory/items/{itemId}/unit-conversions/{id}",new{id,itemId,fromUnitCode=from,toUnitCode=stockUnit,conversionFactor=input.ConversionFactor,effectiveFrom=input.EffectiveFrom,effectiveTo=input.EffectiveTo,sourceReference=reference});
  }
 
  private static async Task<IResult> ListLots(Guid companyId,Guid itemId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
@@ -240,4 +277,5 @@ public sealed record InventoryDocumentLineInput(Guid ItemId,string Quantity,stri
 
 public sealed record InventoryLotInput(string? LotCode,DateOnly? ManufacturedOn,DateOnly? ExpiresOn,string? SupplierLotCode);
 public sealed record InventorySerialInput(string? SerialNumber,string? ManufacturerSerial);
+public sealed record InventoryUnitConversionInput(string? FromUnitCode,decimal ConversionFactor,DateOnly EffectiveFrom,DateOnly? EffectiveTo,string? SourceReference);
 public sealed record InventoryMovementTrackingInput(Guid? LotId,Guid? SerialId,decimal Quantity);
