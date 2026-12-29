@@ -2,7 +2,8 @@
 BEGIN;
 DO $$
 DECLARE
-  definition text;
+  function_definition text;
+  guard_clause text;
   trigger_type integer;
 BEGIN
   IF to_regclass('public.production_cost_variance_snapshots') IS NULL
@@ -13,17 +14,17 @@ BEGIN
   END IF;
 
   SELECT pg_get_functiondef(p.oid)
-    INTO definition
+    INTO function_definition
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public'
      AND p.proname = 'guard_production_cost_variance_snapshot_reconciled';
 
-  IF definition IS NULL THEN
+  IF function_definition IS NULL THEN
     RAISE EXCEPTION 'Production variance reconciliation trigger function is missing';
   END IF;
 
-  FOREACH definition IN ARRAY ARRAY[
+  FOREACH guard_clause IN ARRAY ARRAY[
     'TG_OP <> ''INSERT''',
     'source_record.batch_status <> ''APPLIED''',
     'NEW.execution_run_id IS DISTINCT FROM source_record.wip_execution_run_id',
@@ -35,14 +36,8 @@ BEGIN
     'round(source_record.good_quantity',
     'round(source_record.wip_total_cost'
   ] LOOP
-    IF position(definition IN (
-      SELECT pg_get_functiondef(p.oid)
-        FROM pg_proc p
-        JOIN pg_namespace n ON n.oid = p.pronamespace
-       WHERE n.nspname = 'public'
-         AND p.proname = 'guard_production_cost_variance_snapshot_reconciled'
-    )) = 0 THEN
-      RAISE EXCEPTION 'Production variance reconciliation is missing required guard: %', definition;
+    IF position(guard_clause IN function_definition) = 0 THEN
+      RAISE EXCEPTION 'Production variance reconciliation is missing required guard: %', guard_clause;
     END IF;
   END LOOP;
 
