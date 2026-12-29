@@ -31,6 +31,8 @@ BEGIN
     ON fr.tenant_id = w.tenant_id
    AND fr.company_id = w.company_id
    AND fr.id = w.finished_goods_receipt_id
+   AND fr.execution_run_id = w.execution_run_id
+   AND fr.production_order_id = w.production_order_id
   WHERE w.tenant_id = NEW.tenant_id
     AND w.company_id = NEW.company_id
     AND w.id = NEW.wip_batch_id
