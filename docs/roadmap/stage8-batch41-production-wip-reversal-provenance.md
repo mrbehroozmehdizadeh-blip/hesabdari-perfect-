@@ -10,7 +10,7 @@ Extend the existing generic journal reversal workflow so that reversals of produ
 - Extended WIP event types with `REVERSAL`, linked to exactly one original event and carrying a mandatory reason.
 - Preserved one original ACCUMULATION and one original COMPLETION event per WIP batch while allowing one reversal event for each original.
 - The existing journal reversal endpoint remains the entry point. A database BEFORE INSERT trigger detects a reversal of a WIP journal, creates its paired WIP reversal event in the same transaction, and binds the journal's `source_production_wip_event_id`.
-- A WIP reversal is allowed only for a posted original event belonging to an APPLIED batch and must preserve the original currency and amount.
+- A WIP reversal is allowed only for a posted original event belonging to an APPLIED batch, requires an explicit reason, and must preserve the original currency and amount.
 - The reversal journal cannot be posted unless its WIP reversal event points to the exact original event, amount and batch, and the original journal remains posted.
 - Existing append-only WIP event protections and tenant row-level security remain in force.
 - Added PostgreSQL invariant coverage and wired it into .NET CI.
