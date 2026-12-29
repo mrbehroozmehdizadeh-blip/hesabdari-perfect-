@@ -323,7 +323,7 @@ public static class AnalyticsReportEndpoints
                            AND p.period_end<=@asOfDate
                          {(groupColumns.Length>0?$"GROUP BY {groupColumns} ORDER BY {groupColumns}":"")} LIMIT 1001
                         """;
-                }else{
+                }else if(sourceCode=="invoice_aging"){
                     var groupColumns="d.invoice_type,d.currency_code,CASE WHEN d.due_date>=@asOfDate THEN 'NOT_DUE' WHEN @asOfDate-d.due_date<=30 THEN 'DUE_1_30' WHEN @asOfDate-d.due_date<=60 THEN 'DUE_31_60' WHEN @asOfDate-d.due_date<=90 THEN 'DUE_61_90' ELSE 'DUE_OVER_90' END";
                     sql=$"""
                         WITH invoice_balances AS (
@@ -344,6 +344,35 @@ public static class AnalyticsReportEndpoints
                                COALESCE(sum(CASE WHEN due_date<@asOfDate THEN grand_total-settled_amount ELSE 0 END),0)
                           FROM invoice_balances
                          GROUP BY invoice_type,currency_code,3 ORDER BY invoice_type,currency_code,3 LIMIT 1001
+                        """;
+                }else{
+                    sql=$"""
+                        WITH active_allocations AS (
+                            SELECT a.tenant_id,a.company_id,a.instrument_id,
+                                   COALESCE(sum(a.amount) FILTER(WHERE r.id IS NULL),0) AS allocated_amount
+                              FROM treasury_instrument_invoice_allocations a
+                              LEFT JOIN treasury_instrument_invoice_allocation_reversals r
+                                ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
+                             WHERE a.tenant_id=@t AND a.company_id=@c
+                             GROUP BY a.tenant_id,a.company_id,a.instrument_id
+                        )
+                        SELECT i.instrument_type,i.currency_code,
+                               CASE WHEN i.due_date<@asOfDate THEN 'OVERDUE'
+                                    WHEN i.due_date=@asOfDate THEN 'DUE_TODAY'
+                                    WHEN i.due_date<=@asOfDate+30 THEN 'DUE_1_30'
+                                    WHEN i.due_date<=@asOfDate+60 THEN 'DUE_31_60'
+                                    WHEN i.due_date<=@asOfDate+90 THEN 'DUE_61_90'
+                                    ELSE 'DUE_OVER_90' END,
+                               i.instrument_status,count(*)::bigint,COALESCE(sum(i.amount),0),
+                               COALESCE(sum(COALESCE(a.allocated_amount,0)),0),
+                               COALESCE(sum(i.amount-COALESCE(a.allocated_amount,0)),0)
+                          FROM treasury_instruments i
+                          LEFT JOIN active_allocations a
+                            ON a.tenant_id=i.tenant_id AND a.company_id=i.company_id AND a.instrument_id=i.id
+                         WHERE i.tenant_id=@t AND i.company_id=@c AND i.issue_date<=@asOfDate
+                           AND i.instrument_status IN ('RECEIVED','DEPOSITED','ISSUED')
+                         GROUP BY i.instrument_type,i.currency_code,3,i.instrument_status
+                         ORDER BY i.currency_code,i.instrument_type,3,i.instrument_status LIMIT 1001
                         """;
                 }
                 await using var query=new NpgsqlCommand(sql,c,tx){CommandTimeout=20};
