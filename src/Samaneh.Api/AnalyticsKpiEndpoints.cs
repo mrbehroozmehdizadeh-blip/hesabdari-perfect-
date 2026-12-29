@@ -16,6 +16,8 @@ public static class AnalyticsKpiEndpoints
             var canInventory=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVENTORY_READ",ct);
             var canPayroll=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"PAYROLL_READ",ct);
             var canInvoices=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct);
+            var canTreasury=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"TREASURY_READ",ct);
+            var canBank=await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"BANK_READ",ct);
             await using var cmd=new NpgsqlCommand("""
                 SELECT k.id,k.kpi_code,k.kpi_name,k.description,k.report_id,k.report_version_id,k.measure_code,k.unit_code,k.target_value,k.status
                  FROM analytics_kpi_definitions k JOIN analytics_report_definitions d
@@ -28,6 +30,8 @@ public static class AnalyticsKpiEndpoints
                    AND (@inventory OR v.query_spec->>'source' IS DISTINCT FROM 'inventory_movements')
                    AND (@payroll OR v.query_spec->>'source' IS DISTINCT FROM 'payroll_summary')
                    AND (@invoices OR v.query_spec->>'source' IS DISTINCT FROM 'invoice_aging')
+                   AND (@treasury OR v.query_spec->>'source' IS DISTINCT FROM 'treasury_instruments')
+                   AND (@bank OR v.query_spec->>'source' IS DISTINCT FROM 'bank_statement_positions')
                  ORDER BY k.kpi_code
                 """,c,tx);
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",companyId);
@@ -35,6 +39,8 @@ public static class AnalyticsKpiEndpoints
             cmd.Parameters.AddWithValue("inventory",canInventory);
             cmd.Parameters.AddWithValue("payroll",canPayroll);
             cmd.Parameters.AddWithValue("invoices",canInvoices);
+            cmd.Parameters.AddWithValue("treasury",canTreasury);
+            cmd.Parameters.AddWithValue("bank",canBank);
             var rows=new List<object>();await using(var r=await cmd.ExecuteReaderAsync(ct))
                 while(await r.ReadAsync(ct))rows.Add(new{id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
                     reportId=r.GetGuid(4),reportVersionId=r.GetGuid(5),measure=r.GetString(6),unit=r.GetString(7),
@@ -47,8 +53,8 @@ public static class AnalyticsKpiEndpoints
             var unit=input.Unit?.Trim().ToUpperInvariant()??"CURRENCY";var description=input.Description?.Trim()??"";
             if(string.IsNullOrWhiteSpace(code)||!System.Text.RegularExpressions.Regex.IsMatch(code,"^[A-Z][A-Z0-9_]{1,59}$")||
                string.IsNullOrWhiteSpace(name)||name.Length>200||description.Length>1500||
-               measure is not("debit" or "credit" or "net" or "quantity" or "inventory_value" or "gross_earnings" or "employee_deductions" or "income_tax" or "employer_contributions" or "net_pay" or "employee_count" or "invoice_count" or "invoiced_amount" or "settled_amount" or "outstanding_amount" or "overdue_amount")||unit is not("CURRENCY" or "COUNT" or "PERCENT" or "DAYS")||
-               (measure is "quantity" or "employee_count" or "invoice_count" ? unit!="COUNT" : unit!="CURRENCY"))
+               measure is not("debit" or "credit" or "net" or "quantity" or "inventory_value" or "gross_earnings" or "employee_deductions" or "income_tax" or "employer_contributions" or "net_pay" or "employee_count" or "invoice_count" or "invoiced_amount" or "settled_amount" or "outstanding_amount" or "overdue_amount" or "instrument_count" or "face_amount" or "allocated_amount" or "unallocated_amount" or "account_count" or "opening_balance" or "closing_balance")||unit is not("CURRENCY" or "COUNT" or "PERCENT" or "DAYS")||
+               (measure is "quantity" or "employee_count" or "invoice_count" or "instrument_count" or "account_count" ? unit!="COUNT" : unit!="CURRENCY"))
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"kpi",["تعریف شاخص معتبر نیست."]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_MANAGE",ct))return Results.Forbid();

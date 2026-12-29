@@ -30,6 +30,8 @@ public static class AnalyticsReportEndpoints
             var canInventory = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "INVENTORY_READ", ct);
             var canPayroll = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "PAYROLL_READ", ct);
             var canInvoices = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "INVOICES_READ", ct);
+            var canTreasury = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "TREASURY_READ", ct);
+            var canBank = await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "BANK_READ", ct);
             await using var cmd = new NpgsqlCommand("""
                 SELECT d.id,d.report_code,d.report_name,d.description,d.category,d.sensitivity,d.status,d.current_version,d.owner_user_id,d.created_at,d.updated_at
                   FROM analytics_report_definitions d
@@ -49,6 +51,14 @@ public static class AnalyticsReportEndpoints
                        SELECT 1 FROM analytics_report_versions v
                         WHERE v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
                           AND v.status='PUBLISHED' AND v.query_spec->>'source'='invoice_aging'))
+                   AND (@canTreasury OR NOT EXISTS(
+                       SELECT 1 FROM analytics_report_versions v
+                        WHERE v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
+                          AND v.status='PUBLISHED' AND v.query_spec->>'source'='treasury_instruments'))
+                   AND (@canBank OR NOT EXISTS(
+                       SELECT 1 FROM analytics_report_versions v
+                        WHERE v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id
+                          AND v.status='PUBLISHED' AND v.query_spec->>'source'='bank_statement_positions'))
                  ORDER BY d.category,d.report_code LIMIT 500
                 """, c, tx);
             cmd.Parameters.AddWithValue("t", tenant); cmd.Parameters.AddWithValue("c", companyId);
@@ -59,6 +69,8 @@ public static class AnalyticsReportEndpoints
             cmd.Parameters.AddWithValue("canInventory", canInventory);
             cmd.Parameters.AddWithValue("canPayroll", canPayroll);
             cmd.Parameters.AddWithValue("canInvoices", canInvoices);
+            cmd.Parameters.AddWithValue("canTreasury", canTreasury);
+            cmd.Parameters.AddWithValue("canBank", canBank);
             var rows = new List<object>();
             await using (var r = await cmd.ExecuteReaderAsync(ct))
                 while (await r.ReadAsync(ct)) rows.Add(new { id=r.GetGuid(0),code=r.GetString(1),name=r.GetString(2),description=r.GetString(3),
@@ -134,6 +146,10 @@ public static class AnalyticsReportEndpoints
             }
             if(requestedSource=="invoice_aging" &&
                !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct))return Results.Forbid();
+            if(requestedSource=="treasury_instruments" &&
+               !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"TREASURY_READ",ct))return Results.Forbid();
+            if(requestedSource=="bank_statement_positions" &&
+               !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"BANK_READ",ct))return Results.Forbid();
             int version;
             await using(var report=new NpgsqlCommand("SELECT status,current_version FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
@@ -183,6 +199,10 @@ public static class AnalyticsReportEndpoints
                 }
                 if(sourceCode=="invoice_aging" &&
                    !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct))return Results.Forbid();
+                if(sourceCode=="treasury_instruments" &&
+                   !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"TREASURY_READ",ct))return Results.Forbid();
+                if(sourceCode=="bank_statement_positions" &&
+                   !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"BANK_READ",ct))return Results.Forbid();
             }
             await using(var report=new NpgsqlCommand("SELECT status FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
@@ -253,6 +273,10 @@ public static class AnalyticsReportEndpoints
                !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"PAYROLL_READ",ct))return Results.Forbid();
             if(sourceCode=="invoice_aging" &&
                !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct))return Results.Forbid();
+            if(sourceCode=="treasury_instruments" &&
+               !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"TREASURY_READ",ct))return Results.Forbid();
+            if(sourceCode=="bank_statement_positions" &&
+               !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"BANK_READ",ct))return Results.Forbid();
             var id=Guid.NewGuid();
             await using(var cmd=new NpgsqlCommand("""
                 INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters)
@@ -317,7 +341,7 @@ public static class AnalyticsReportEndpoints
                            AND p.period_end<=@asOfDate
                          {(groupColumns.Length>0?$"GROUP BY {groupColumns} ORDER BY {groupColumns}":"")} LIMIT 1001
                         """;
-                }else{
+                }else if(sourceCode=="invoice_aging"){
                     var groupColumns="d.invoice_type,d.currency_code,CASE WHEN d.due_date>=@asOfDate THEN 'NOT_DUE' WHEN @asOfDate-d.due_date<=30 THEN 'DUE_1_30' WHEN @asOfDate-d.due_date<=60 THEN 'DUE_31_60' WHEN @asOfDate-d.due_date<=90 THEN 'DUE_61_90' ELSE 'DUE_OVER_90' END";
                     sql=$"""
                         WITH invoice_balances AS (
@@ -338,6 +362,54 @@ public static class AnalyticsReportEndpoints
                                COALESCE(sum(CASE WHEN due_date<@asOfDate THEN grand_total-settled_amount ELSE 0 END),0)
                           FROM invoice_balances
                          GROUP BY invoice_type,currency_code,3 ORDER BY invoice_type,currency_code,3 LIMIT 1001
+                        """;
+                }else if(sourceCode=="treasury_instruments"){
+                    sql=$"""
+                        WITH active_allocations AS (
+                            SELECT a.tenant_id,a.company_id,a.instrument_id,
+                                   COALESCE(sum(a.amount) FILTER(WHERE r.id IS NULL),0) AS allocated_amount
+                              FROM treasury_instrument_invoice_allocations a
+                              LEFT JOIN treasury_instrument_invoice_allocation_reversals r
+                                ON r.tenant_id=a.tenant_id AND r.company_id=a.company_id AND r.allocation_id=a.id
+                             WHERE a.tenant_id=@t AND a.company_id=@c
+                             GROUP BY a.tenant_id,a.company_id,a.instrument_id
+                        )
+                        SELECT i.instrument_type,i.currency_code,
+                               CASE WHEN i.due_date<@asOfDate THEN 'OVERDUE'
+                                    WHEN i.due_date=@asOfDate THEN 'DUE_TODAY'
+                                    WHEN i.due_date<=@asOfDate+30 THEN 'DUE_1_30'
+                                    WHEN i.due_date<=@asOfDate+60 THEN 'DUE_31_60'
+                                    WHEN i.due_date<=@asOfDate+90 THEN 'DUE_61_90'
+                                    ELSE 'DUE_OVER_90' END,
+                               i.instrument_status,count(*)::bigint,COALESCE(sum(i.amount),0),
+                               COALESCE(sum(COALESCE(a.allocated_amount,0)),0),
+                               COALESCE(sum(i.amount-COALESCE(a.allocated_amount,0)),0)
+                          FROM treasury_instruments i
+                          LEFT JOIN active_allocations a
+                            ON a.tenant_id=i.tenant_id AND a.company_id=i.company_id AND a.instrument_id=i.id
+                         WHERE i.tenant_id=@t AND i.company_id=@c AND i.issue_date<=@asOfDate
+                           AND i.instrument_status IN ('RECEIVED','DEPOSITED','ISSUED')
+                         GROUP BY i.instrument_type,i.currency_code,3,i.instrument_status
+                         ORDER BY i.currency_code,i.instrument_type,3,i.instrument_status LIMIT 1001
+                        """;
+                }else{
+                    sql=$"""
+                        WITH latest_statement AS (
+                            SELECT DISTINCT ON (s.tenant_id,s.company_id,s.bank_account_id)
+                                   s.tenant_id,s.company_id,s.bank_account_id,s.statement_date,
+                                   s.opening_balance,s.closing_balance
+                              FROM bank_statements s
+                             WHERE s.tenant_id=@t AND s.company_id=@c AND s.statement_date<=@asOfDate
+                             ORDER BY s.tenant_id,s.company_id,s.bank_account_id,
+                                      s.statement_date DESC,s.imported_at DESC,s.id DESC
+                        )
+                        SELECT b.bank_name,b.account_title,b.currency_code,s.statement_date,
+                               count(*)::bigint,COALESCE(sum(s.opening_balance),0),COALESCE(sum(s.closing_balance),0)
+                          FROM latest_statement s
+                          JOIN bank_accounts b ON b.tenant_id=s.tenant_id AND b.company_id=s.company_id AND b.id=s.bank_account_id
+                         WHERE b.tenant_id=@t AND b.company_id=@c AND b.is_active
+                         GROUP BY b.bank_name,b.account_title,b.currency_code,s.statement_date
+                         ORDER BY b.currency_code,b.bank_name,b.account_title,s.statement_date DESC LIMIT 1001
                         """;
                 }
                 await using var query=new NpgsqlCommand(sql,c,tx){CommandTimeout=20};
@@ -374,7 +446,7 @@ public static class AnalyticsReportEndpoints
                         if(requestedMeasures.Contains("employer_contributions"))row["employer_contributions"]=employer;
                         if(requestedMeasures.Contains("net_pay"))row["net_pay"]=net;
                         if(requestedMeasures.Contains("employee_count"))row["employee_count"]=employees;
-                    }else{
+                    }else if(sourceCode=="invoice_aging"){
                         var count=reader.GetInt64(3);var invoiced=reader.GetDecimal(4);var settled=reader.GetDecimal(5);
                         var outstanding=reader.GetDecimal(6);var overdue=reader.GetDecimal(7);
                         row["invoiceType"]=reader.GetString(0);row["currencyCode"]=reader.GetString(1);row["agingBucket"]=reader.GetString(2);
@@ -383,6 +455,21 @@ public static class AnalyticsReportEndpoints
                         if(requestedMeasures.Contains("settled_amount"))row["settled_amount"]=settled;
                         if(requestedMeasures.Contains("outstanding_amount"))row["outstanding_amount"]=outstanding;
                         if(requestedMeasures.Contains("overdue_amount"))row["overdue_amount"]=overdue;
+                    }else if(sourceCode=="treasury_instruments"){
+                        var count=reader.GetInt64(4);var face=reader.GetDecimal(5);var allocated=reader.GetDecimal(6);var unallocated=reader.GetDecimal(7);
+                        row["instrumentType"]=reader.GetString(0);row["currencyCode"]=reader.GetString(1);
+                        row["maturityBucket"]=reader.GetString(2);row["instrumentStatus"]=reader.GetString(3);
+                        if(requestedMeasures.Contains("instrument_count"))row["instrument_count"]=count;
+                        if(requestedMeasures.Contains("face_amount"))row["face_amount"]=face;
+                        if(requestedMeasures.Contains("allocated_amount"))row["allocated_amount"]=allocated;
+                        if(requestedMeasures.Contains("unallocated_amount"))row["unallocated_amount"]=unallocated;
+                    }else{
+                        row["bankName"]=reader.GetString(0);row["accountTitle"]=reader.GetString(1);
+                        row["currencyCode"]=reader.GetString(2);row["statementDate"]=reader.GetFieldValue<DateOnly>(3);
+                        var count=reader.GetInt64(4);var opening=reader.GetDecimal(5);var closing=reader.GetDecimal(6);
+                        if(requestedMeasures.Contains("account_count"))row["account_count"]=count;
+                        if(requestedMeasures.Contains("opening_balance"))row["opening_balance"]=opening;
+                        if(requestedMeasures.Contains("closing_balance"))row["closing_balance"]=closing;
                     }
                     rows.Add(row);
                 }
@@ -494,12 +581,14 @@ public static class AnalyticsReportEndpoints
     }
     public static async Task<bool> CanAccessReport(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid reportId,CancellationToken ct)
     {
-        string? sensitivity;bool hasInventorySource;bool hasPayrollSource;bool hasInvoiceSource;
+        string? sensitivity;bool hasInventorySource;bool hasPayrollSource;bool hasInvoiceSource;bool hasTreasurySource;bool hasBankSource;
         await using(var cmd=new NpgsqlCommand("""
             SELECT d.sensitivity,
                    COALESCE(bool_or(v.query_spec->>'source'='inventory_movements'),false),
                    COALESCE(bool_or(v.query_spec->>'source'='payroll_summary'),false),
-                   COALESCE(bool_or(v.query_spec->>'source'='invoice_aging'),false)
+                   COALESCE(bool_or(v.query_spec->>'source'='invoice_aging'),false),
+                   COALESCE(bool_or(v.query_spec->>'source'='treasury_instruments'),false),
+                   COALESCE(bool_or(v.query_spec->>'source'='bank_statement_positions'),false)
               FROM analytics_report_definitions d
               LEFT JOIN analytics_report_versions v
                 ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id AND v.status='PUBLISHED'
@@ -509,7 +598,8 @@ public static class AnalyticsReportEndpoints
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",reportId);
             await using var reader=await cmd.ExecuteReaderAsync(ct);
             if(!await reader.ReadAsync(ct))return false;
-            sensitivity=reader.GetString(0);hasInventorySource=reader.GetBoolean(1);hasPayrollSource=reader.GetBoolean(2);hasInvoiceSource=reader.GetBoolean(3);
+            sensitivity=reader.GetString(0);hasInventorySource=reader.GetBoolean(1);hasPayrollSource=reader.GetBoolean(2);
+            hasInvoiceSource=reader.GetBoolean(3);hasTreasurySource=reader.GetBoolean(4);hasBankSource=reader.GetBoolean(5);
         }
         if(!await CanAccessSensitivity(c,tx,tenant,company,actor,sensitivity!,ct))return false;
         if(hasInventorySource &&
@@ -518,6 +608,10 @@ public static class AnalyticsReportEndpoints
            !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"PAYROLL_READ",ct)))return false;
         if(hasInvoiceSource &&
            !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"INVOICES_READ",ct))return false;
+        if(hasTreasurySource &&
+           !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"TREASURY_READ",ct))return false;
+        if(hasBankSource &&
+           !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"BANK_READ",ct))return false;
         return true;
     }
     public static async Task<bool> CanAccessKpi(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid kpiId,CancellationToken ct)
@@ -559,6 +653,14 @@ public static class AnalyticsReportEndpoints
             allowedDimensions=new HashSet<string>{"invoice_type","currency","aging_bucket"};
             allowedMeasures=new HashSet<string>{"invoice_count","invoiced_amount","settled_amount","outstanding_amount","overdue_amount"};
             maxDimensions=3;
+        }else if(sourceCode=="treasury_instruments"){
+            allowedDimensions=new HashSet<string>{"instrument_type","currency","maturity_bucket","instrument_status"};
+            allowedMeasures=new HashSet<string>{"instrument_count","face_amount","allocated_amount","unallocated_amount"};
+            maxDimensions=4;
+        }else if(sourceCode=="bank_statement_positions"){
+            allowedDimensions=new HashSet<string>{"bank_account","currency","statement_date"};
+            allowedMeasures=new HashSet<string>{"account_count","opening_balance","closing_balance"};
+            maxDimensions=3;
         }else{
             error="منبع گزارش در فهرست مجاز نیست.";return false;
         }
@@ -573,8 +675,14 @@ public static class AnalyticsReportEndpoints
              !dimensionValues.Any(x=>x.GetString()=="period") || !dimensionValues.Any(x=>x.GetString()=="currency")))||
            (sourceCode=="invoice_aging" && (dimensionValues.Length!=3 ||
              !dimensionValues.Any(x=>x.GetString()=="invoice_type") || !dimensionValues.Any(x=>x.GetString()=="currency") ||
-             !dimensionValues.Any(x=>x.GetString()=="aging_bucket"))))
-        {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست، تکراری است یا برای حقوق و دستمزد باید دوره و ارز هر دو مشخص شوند.";return false;}
+             !dimensionValues.Any(x=>x.GetString()=="aging_bucket"))) ||
+           (sourceCode=="treasury_instruments" && (dimensionValues.Length!=4 ||
+             !dimensionValues.Any(x=>x.GetString()=="instrument_type") || !dimensionValues.Any(x=>x.GetString()=="currency") ||
+             !dimensionValues.Any(x=>x.GetString()=="maturity_bucket") || !dimensionValues.Any(x=>x.GetString()=="instrument_status"))) ||
+           (sourceCode=="bank_statement_positions" && (dimensionValues.Length!=3 ||
+             !dimensionValues.Any(x=>x.GetString()=="bank_account") || !dimensionValues.Any(x=>x.GetString()=="currency") ||
+             !dimensionValues.Any(x=>x.GetString()=="statement_date"))))
+        {error="ابعاد یا سنجه انتخابی در فهرست مجاز نیست، تکراری است یا ابعاد اجباری منبع رعایت نشده است.";return false;}
         if(spec.EnumerateObject().Any(p=>p.Name is not ("source" or "dimensions" or "measures")))
         {error="ویژگی ناشناخته در مشخصات گزارش مجاز نیست.";return false;}
         return true;
@@ -656,6 +764,8 @@ public static class AnalyticsReportEndpoints
             "inventory_movements"=>new[]{"itemCode","itemName","warehouseCode","warehouseName","quantity","inventory_value"},
             "payroll_summary"=>new[]{"periodCode","periodStart","periodEnd","currencyCode","gross_earnings","employee_deductions","income_tax","employer_contributions","net_pay","employee_count"},
             "invoice_aging"=>new[]{"invoiceType","currencyCode","agingBucket","invoice_count","invoiced_amount","settled_amount","outstanding_amount","overdue_amount"},
+            "treasury_instruments"=>new[]{"instrumentType","currencyCode","maturityBucket","instrumentStatus","instrument_count","face_amount","allocated_amount","unallocated_amount"},
+            "bank_statement_positions"=>new[]{"bankName","accountTitle","currencyCode","statementDate","account_count","opening_balance","closing_balance"},
             _=>Array.Empty<string>()
         };
         var invoiceSource=sourceCode=="invoice_aging";
