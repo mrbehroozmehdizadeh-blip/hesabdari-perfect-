@@ -155,9 +155,11 @@ CREATE INDEX ix_item_uom_conversion_effective
  ON inventory_item_unit_conversions(tenant_id,company_id,item_id,from_unit_code,effective_from DESC);
 
 ALTER TABLE inventory_item_unit_conversions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE inventory_item_unit_conversions FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_item_uom_conversions ON inventory_item_unit_conversions
  USING(tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid)
  WITH CHECK(tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid);
+GRANT SELECT,INSERT ON TABLE inventory_item_unit_conversions TO samaneh_runtime;
 
 INSERT INTO authorization_permissions(permission_code,description) VALUES
  ('INVENTORY_UOM_CONVERSION_READ','مشاهده ضرایب تبدیل واحد اقلام'),
