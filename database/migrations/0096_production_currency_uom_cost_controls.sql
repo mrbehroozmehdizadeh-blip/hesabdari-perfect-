@@ -271,7 +271,7 @@ BEGIN
    WHERE m.tenant_id=NEW.tenant_id AND m.company_id=NEW.company_id
      AND m.production_order_id=NEW.production_order_id
      AND m.id=NEW.production_order_material_id
-     AND d.document_status='POSTED';
+     ;
   IF stock_unit IS NULL OR company_currency IS NULL OR document_date IS NULL THEN
     RAISE EXCEPTION 'Consumption line must reference a valid posted inventory document and production material';
   END IF;
@@ -324,6 +324,26 @@ END $$;
 CREATE TRIGGER trg_prod_material_consumption_units
  BEFORE INSERT ON production_material_consumption_lines
  FOR EACH ROW EXECUTE FUNCTION guard_production_material_consumption_units();
+
+-- The consumption API builds and posts the issue document in one transaction.
+-- Defer the posted-state assertion until commit so the line can be staged first.
+CREATE OR REPLACE FUNCTION require_posted_production_consumption_document()
+RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE document_status_value varchar(12);
+BEGIN
+  SELECT document_status INTO document_status_value
+    FROM inventory_documents
+   WHERE tenant_id=NEW.tenant_id AND company_id=NEW.company_id
+     AND id=NEW.inventory_document_id;
+  IF document_status_value IS DISTINCT FROM 'POSTED' THEN
+    RAISE EXCEPTION 'Production material consumption requires its source inventory document to be POSTED at commit';
+  END IF;
+  RETURN NEW;
+END $;
+CREATE CONSTRAINT TRIGGER trg_prod_consumption_document_posted
+ AFTER INSERT ON production_material_consumption_lines
+ DEFERRABLE INITIALLY DEFERRED
+ FOR EACH ROW EXECUTE FUNCTION require_posted_production_consumption_document();
 
 ALTER TABLE production_wip_batches
   ADD COLUMN functional_currency_code varchar(3);
