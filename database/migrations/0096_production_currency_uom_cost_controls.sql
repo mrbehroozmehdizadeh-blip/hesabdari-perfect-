@@ -328,7 +328,7 @@ CREATE TRIGGER trg_prod_material_consumption_units
 -- The consumption API builds and posts the issue document in one transaction.
 -- Defer the posted-state assertion until commit so the line can be staged first.
 CREATE OR REPLACE FUNCTION require_posted_production_consumption_document()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $function$
 DECLARE document_status_value varchar(12);
 BEGIN
   SELECT document_status INTO document_status_value
@@ -339,7 +339,7 @@ BEGIN
     RAISE EXCEPTION 'Production material consumption requires its source inventory document to be POSTED at commit';
   END IF;
   RETURN NEW;
-END $;
+END $function$;
 CREATE CONSTRAINT TRIGGER trg_prod_consumption_document_posted
  AFTER INSERT ON production_material_consumption_lines
  DEFERRABLE INITIALLY DEFERRED
