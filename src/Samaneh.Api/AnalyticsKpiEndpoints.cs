@@ -47,8 +47,8 @@ public static class AnalyticsKpiEndpoints
             var unit=input.Unit?.Trim().ToUpperInvariant()??"CURRENCY";var description=input.Description?.Trim()??"";
             if(string.IsNullOrWhiteSpace(code)||!System.Text.RegularExpressions.Regex.IsMatch(code,"^[A-Z][A-Z0-9_]{1,59}$")||
                string.IsNullOrWhiteSpace(name)||name.Length>200||description.Length>1500||
-               measure is not("debit" or "credit" or "net" or "quantity" or "inventory_value" or "gross_earnings" or "employee_deductions" or "income_tax" or "employer_contributions" or "net_pay" or "employee_count" or "invoice_count" or "invoiced_amount" or "settled_amount" or "outstanding_amount" or "overdue_amount")||unit is not("CURRENCY" or "COUNT" or "PERCENT" or "DAYS")||
-               (measure is "quantity" or "employee_count" or "invoice_count" ? unit!="COUNT" : unit!="CURRENCY"))
+               measure is not("debit" or "credit" or "net" or "quantity" or "inventory_value" or "gross_earnings" or "employee_deductions" or "income_tax" or "employer_contributions" or "net_pay" or "employee_count" or "invoice_count" or "invoiced_amount" or "settled_amount" or "outstanding_amount" or "overdue_amount" or "instrument_count" or "face_amount" or "allocated_amount" or "unallocated_amount" or "account_count" or "opening_balance" or "closing_balance")||unit is not("CURRENCY" or "COUNT" or "PERCENT" or "DAYS")||
+               (measure is "quantity" or "employee_count" or "invoice_count" or "instrument_count" or "account_count" ? unit!="COUNT" : unit!="CURRENCY"))
                 return Results.ValidationProblem(new Dictionary<string,string[]>{{"kpi",["تعریف شاخص معتبر نیست."]}});
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_MANAGE",ct))return Results.Forbid();
