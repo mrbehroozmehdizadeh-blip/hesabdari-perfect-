@@ -19,7 +19,8 @@ Prevent an immutable production cost-variance snapshot from being recorded with 
   - Good output and scrap quantities match the finished-goods receipt.
   - Material variance and output quantity variance are derived from those source records.
   - Yield rate and actual unit cost reconcile to the source quantities and WIP total, rounded to the persisted eight-decimal scale.
-- Added a rollback-only database invariant test and wired it into the PostgreSQL 18 CI validation workflow.
+- Added a rollback-only database invariant test that verifies required reconciliation predicates, active row-level INSERT/UPDATE/DELETE trigger coverage, and tenant RLS policy; wired it into the PostgreSQL 18 CI validation workflow.
+- Assigned the migration the next unique sequence number (`0092`) after confirming that the repository already contains migrations through `0091`; this avoids colliding with the existing payroll migration `0044`.
 
 ## Accounting boundary
 
@@ -27,6 +28,6 @@ This closes a database-level gap between snapshot values and their source WIP/pr
 
 ## Acceptance evidence
 
-- Migration and invariant test are committed on the Batch 38 feature branch.
+- Migration `0092` and the strengthened invariant test are committed on the Batch 38 feature branch.
 - CI must pass on the exact latest head before the batch is called CI-verified.
 - No changes to `main`; no PR merge is performed.
