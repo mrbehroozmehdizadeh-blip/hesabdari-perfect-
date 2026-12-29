@@ -88,3 +88,11 @@ Remaining before acceptance:
 - Extended the governed KPI measure catalog for instrument count, face/allocated/unallocated amounts, bank account count, opening balance and closing balance.
 - Extended the persisted measure-code column to 32 characters so the full measure identifiers are stored without truncation.
 - COUNT units are required for instrument/account counts; all monetary measures remain CURRENCY and must be interpreted within the report's mandatory currency grouping.
+
+## Batch 35C security follow-up — KPI catalog source authorization
+
+- Closed a source-visibility gap in the KPI catalog endpoint: KPI definitions backed by `treasury_instruments` now require `TREASURY_READ`, and definitions backed by `bank_statement_positions` require `BANK_READ`.
+- The endpoint evaluates both permissions in the tenant/company transaction and filters unauthorized source-backed KPI definitions before returning catalog metadata.
+- This complements the existing source permission checks during KPI creation, evaluation, snapshots and report access; it does not replace API end-to-end authorization tests.
+- Commit: `6f561ee526d29b85ec01cd4f6227604d151f4063`.
+- CI for this latest commit has not yet reported a run; this change is not accepted until CI and the remaining reconciliation/security tests pass.
