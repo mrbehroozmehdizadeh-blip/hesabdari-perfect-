@@ -11,41 +11,50 @@ public static class ProductionCostAnalysisEndpoints
   var g=app.MapGroup("/api/companies/{companyId:guid}/production/orders/{orderId:guid}/cost-analysis").RequireAuthorization();
   g.MapGet("/",Get);g.MapPost("/snapshots",CreateSnapshot);
  }
- private sealed record MaterialLine(Guid MaterialLineId,string ItemCode,string ItemName,decimal PlannedQuantity,decimal ActualQuantity,decimal QuantityVariance,decimal PlannedUnitCost,decimal ActualUnitCost,decimal PlannedCost,decimal ActualCost,decimal PriceVariance,decimal QuantityVarianceCost,decimal TotalCostVariance);
- private sealed record Report(Guid ProductionOrderId,string OrderNumber,string ExecutionStatus,decimal PlannedMaterialCost,decimal ActualMaterialCost,decimal MaterialCostVariance,decimal? MaterialCostVariancePercent,decimal LaborCost,decimal OverheadCost,decimal TotalActualManufacturingCost,decimal PlannedOutputQuantity,decimal GoodOutputQuantity,decimal ScrapQuantity,decimal YieldRate,decimal OutputQuantityVariance,decimal? ActualUnitCost,Guid? WipBatchId,string? WipStatus,bool WipApplied,List<MaterialLine> Materials);
+ private sealed record ConsumptionUnitTrace(decimal EnteredQuantity,string EnteredUnitCode,decimal ConversionFactor,decimal BaseQuantity,Guid? ConversionId,string FunctionalCurrencyCode,decimal ExtendedCost);
+ private sealed record MaterialLine(Guid MaterialLineId,string ItemCode,string ItemName,string StockUnitCode,decimal PlannedQuantity,decimal ActualQuantity,decimal QuantityVariance,decimal PlannedUnitCost,decimal ActualUnitCost,decimal PlannedCost,decimal ActualCost,decimal PriceVariance,decimal QuantityVarianceCost,decimal TotalCostVariance,List<ConsumptionUnitTrace> ConsumptionTraces);
+ private sealed record ActualCostTrace(string CostClass,string TransactionNumber,DateOnly TransactionDate,string SourceCurrencyCode,decimal SourceAmount,decimal AppliedExchangeRate,Guid? FxRateQuoteId,string FunctionalCurrencyCode,decimal FunctionalAmount,string? JournalStatus);
+ private sealed record Report(Guid ProductionOrderId,string OrderNumber,string ExecutionStatus,string FunctionalCurrencyCode,decimal PlannedMaterialCost,decimal ActualMaterialCost,decimal MaterialCostVariance,decimal? MaterialCostVariancePercent,decimal LaborCost,decimal OverheadCost,decimal TotalActualManufacturingCost,decimal PlannedOutputQuantity,decimal GoodOutputQuantity,decimal ScrapQuantity,decimal YieldRate,decimal OutputQuantityVariance,decimal? ActualUnitCost,Guid? WipBatchId,string? WipStatus,bool WipApplied,List<MaterialLine> Materials,List<ActualCostTrace> ActualCostSources);
  private static bool Identity(ClaimsPrincipal p,out Guid t,out Guid a){t=Guid.Empty;a=Guid.Empty;return Guid.TryParse(p.FindFirst("tenant_id")?.Value,out t)&&Guid.TryParse(p.FindFirst("sub")?.Value??p.FindFirst(ClaimTypes.NameIdentifier)?.Value,out a);}
  private static async Task Tenant(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,CancellationToken ct){await using var q=new NpgsqlCommand("SELECT set_config('app.tenant_id',@t,true)",c,tx);q.Parameters.AddWithValue("t",t.ToString());await q.ExecuteNonQueryAsync(ct);}
  private static async Task Audit(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid co,Guid a,Guid id,object p,CancellationToken ct){await using var q=new NpgsqlCommand("INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload) VALUES(@t,@c,@a,'PRODUCTION_COST_VARIANCE_SNAPSHOT_CREATED','PRODUCTION_COST_VARIANCE_SNAPSHOT',@id,@p::jsonb)",c,tx);q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("a",a);q.Parameters.AddWithValue("id",id);q.Parameters.AddWithValue("p",JsonSerializer.Serialize(p));await q.ExecuteNonQueryAsync(ct);}
  private static async Task<Report?> Build(NpgsqlConnection c,NpgsqlTransaction tx,Guid t,Guid co,Guid order,CancellationToken ct)
  {
-  string orderNo,runStatus;decimal plannedQty,plannedMaterial,good=0,scrap=0;Guid? wipId=null;string? wipStatus=null;
+  string orderNo,runStatus,functionalCurrency;decimal plannedQty,plannedMaterial,good=0,scrap=0;Guid? wipId=null;string? wipStatus=null;
   await using(var q=new NpgsqlCommand("""
    SELECT o.order_number,r.id,r.execution_status,o.planned_quantity,o.planned_material_cost,
-          fr.good_quantity,fr.scrap_quantity,w.id,w.batch_status
+          fr.good_quantity,fr.scrap_quantity,w.id,w.batch_status,w.functional_currency_code,co.functional_currency
     FROM production_orders o JOIN production_execution_runs r
      ON r.tenant_id=o.tenant_id AND r.company_id=o.company_id AND r.production_order_id=o.id
+    JOIN companies co ON co.tenant_id=o.tenant_id AND co.id=o.company_id
     LEFT JOIN production_finished_goods_receipts fr
      ON fr.tenant_id=o.tenant_id AND fr.company_id=o.company_id AND fr.production_order_id=o.id
     LEFT JOIN production_wip_batches w
      ON w.tenant_id=o.tenant_id AND w.company_id=o.company_id AND w.production_order_id=o.id
    WHERE o.tenant_id=@t AND o.company_id=@c AND o.id=@o
    """,c,tx))
-  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return null;orderNo=r.GetString(0);runStatus=r.GetString(2);plannedQty=r.GetDecimal(3);plannedMaterial=r.GetDecimal(4);if(!r.IsDBNull(5))good=r.GetDecimal(5);if(!r.IsDBNull(6))scrap=r.GetDecimal(6);if(!r.IsDBNull(7))wipId=r.GetGuid(7);if(!r.IsDBNull(8))wipStatus=r.GetString(8);}
+  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);if(!await r.ReadAsync(ct))return null;orderNo=r.GetString(0);runStatus=r.GetString(2);plannedQty=r.GetDecimal(3);plannedMaterial=r.GetDecimal(4);if(!r.IsDBNull(5))good=r.GetDecimal(5);if(!r.IsDBNull(6))scrap=r.GetDecimal(6);if(!r.IsDBNull(7))wipId=r.GetGuid(7);if(!r.IsDBNull(8))wipStatus=r.GetString(8);functionalCurrency=!r.IsDBNull(9)?r.GetString(9):r.GetString(10);}
   var lines=new List<MaterialLine>();decimal actualMaterial=0;await using(var q=new NpgsqlCommand("""
    SELECT m.id,i.item_code,i.item_name,m.planned_quantity,m.average_unit_cost,m.estimated_cost,
-          coalesce(sum(x.quantity),0),coalesce(sum(x.extended_cost),0)
+          coalesce(sum(x.quantity),0),coalesce(sum(x.extended_cost),0),i.unit_code
     FROM production_order_materials m JOIN inventory_items i
      ON i.tenant_id=m.tenant_id AND i.company_id=m.company_id AND i.id=m.material_item_id
     LEFT JOIN production_material_consumption_lines x
      ON x.tenant_id=m.tenant_id AND x.company_id=m.company_id AND x.production_order_id=m.production_order_id AND x.production_order_material_id=m.id
    WHERE m.tenant_id=@t AND m.company_id=@c AND m.production_order_id=@o
-   GROUP BY m.id,i.item_code,i.item_name,m.line_number
+   GROUP BY m.id,i.item_code,i.item_name,i.unit_code,m.line_number
    ORDER BY m.line_number
    """,c,tx))
-  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct)){var planned=r.GetDecimal(3);var plannedUnit=r.GetDecimal(4);var plannedCost=r.GetDecimal(5);var actualQty=r.GetDecimal(6);var actualCost=r.GetDecimal(7);var actualUnit=actualQty>0?actualCost/actualQty:0;var price=actualQty*(actualUnit-plannedUnit);var qtyVariance=(actualQty-planned)*plannedUnit;lines.Add(new(r.GetGuid(0),r.GetString(1),r.GetString(2),planned,actualQty,actualQty-planned,plannedUnit,actualUnit,plannedCost,actualCost,price,qtyVariance,actualCost-plannedCost));actualMaterial+=actualCost;}}
-  decimal labor=0,overhead=0;await using(var q=new NpgsqlCommand("SELECT coalesce(sum(ct.amount) FILTER(WHERE x.cost_class='LABOR'),0),coalesce(sum(ct.amount) FILTER(WHERE x.cost_class='OVERHEAD'),0) FROM production_order_actual_costs x JOIN cost_transactions ct ON ct.tenant_id=x.tenant_id AND ct.company_id=x.company_id AND ct.id=x.cost_transaction_id WHERE x.tenant_id=@t AND x.company_id=@c AND x.production_order_id=@o",c,tx)){q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);await r.ReadAsync(ct);labor=r.GetDecimal(0);overhead=r.GetDecimal(1);}
+  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct)){var planned=r.GetDecimal(3);var plannedUnit=r.GetDecimal(4);var plannedCost=r.GetDecimal(5);var actualQty=r.GetDecimal(6);var actualCost=r.GetDecimal(7);var actualUnit=actualQty>0?actualCost/actualQty:0;var price=actualQty*(actualUnit-plannedUnit);var qtyVariance=(actualQty-planned)*plannedUnit;lines.Add(new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.GetString(8),planned,actualQty,actualQty-planned,plannedUnit,actualUnit,plannedCost,actualCost,price,qtyVariance,actualCost-plannedCost,[]));actualMaterial+=actualCost;}}
+  var traces=new Dictionary<Guid,List<ConsumptionUnitTrace>>();
+  await using(var q=new NpgsqlCommand("SELECT production_order_material_id,entered_quantity,entered_unit_code,conversion_factor,quantity,unit_conversion_id,functional_currency_code,extended_cost FROM production_material_consumption_lines WHERE tenant_id=@t AND company_id=@c AND production_order_id=@o ORDER BY id",c,tx))
+  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct)){var materialId=r.GetGuid(0);if(!traces.TryGetValue(materialId,out var list)){list=[];traces[materialId]=list;}list.Add(new(r.GetDecimal(1),r.GetString(2),r.GetDecimal(3),r.GetDecimal(4),r.IsDBNull(5)?(Guid?)null:r.GetGuid(5),r.GetString(6),r.GetDecimal(7)));}}
+  for(var i=0;i<lines.Count;i++)lines[i]=lines[i] with { ConsumptionTraces=traces.TryGetValue(lines[i].MaterialLineId,out var list)?list:[] };
+  decimal labor=0,overhead=0;var costSources=new List<ActualCostTrace>();
+  await using(var q=new NpgsqlCommand("SELECT x.cost_class,ct.transaction_number,ct.transaction_date,ct.source_currency_code,ct.source_amount,ct.applied_exchange_rate,ct.fx_rate_quote_id,ct.functional_currency_code,ct.amount,j.entry_status FROM production_order_actual_costs x JOIN cost_transactions ct ON ct.tenant_id=x.tenant_id AND ct.company_id=x.company_id AND ct.id=x.cost_transaction_id LEFT JOIN journal_entries j ON j.tenant_id=x.tenant_id AND j.company_id=x.company_id AND j.source_cost_transaction_id=ct.id WHERE x.tenant_id=@t AND x.company_id=@c AND x.production_order_id=@o ORDER BY ct.transaction_date,ct.transaction_number",c,tx))
+  {q.Parameters.AddWithValue("t",t);q.Parameters.AddWithValue("c",co);q.Parameters.AddWithValue("o",order);await using var r=await q.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct)){var costClass=r.GetString(0);var amount=r.GetDecimal(8);if(costClass=="LABOR")labor+=amount;else if(costClass=="OVERHEAD")overhead+=amount;costSources.Add(new(costClass,r.GetString(1),r.GetFieldValue<DateOnly>(2),r.GetString(3),r.GetDecimal(4),r.GetDecimal(5),r.IsDBNull(6)?(Guid?)null:r.GetGuid(6),r.GetString(7),amount,r.IsDBNull(9)?null:r.GetString(9)));}}
   var total=actualMaterial+labor+overhead;var output=good+scrap;var yield=output>0?good/output:0;decimal? unit=good>0?total/good:null;decimal? variancePercent=plannedMaterial>0?(actualMaterial-plannedMaterial)/plannedMaterial*100:null;
-  return new(order,orderNo,runStatus,plannedMaterial,actualMaterial,actualMaterial-plannedMaterial,variancePercent,labor,overhead,total,plannedQty,good,scrap,yield,good-plannedQty,unit,wipId,wipStatus,wipStatus=="APPLIED",lines);
+  return new(order,orderNo,runStatus,functionalCurrency,plannedMaterial,actualMaterial,actualMaterial-plannedMaterial,variancePercent,labor,overhead,total,plannedQty,good,scrap,yield,good-plannedQty,unit,wipId,wipStatus,wipStatus=="APPLIED",lines,costSources);
  }
  private static async Task<IResult> Get(Guid companyId,Guid orderId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
