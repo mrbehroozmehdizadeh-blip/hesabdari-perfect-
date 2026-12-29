@@ -66,3 +66,18 @@ Explicitly not delivered in Batch 35A:
 - The full report authoring/publishing/execution/export path is available through the existing analytics engine; no separate treasury-only execution path was introduced.
 
 CI acceptance is pending for the latest branch head. This batch is not marked accepted or production-complete, and `main` remains untouched.
+
+
+## Batch 35B implementation update — bank statement positions
+
+- Added the fixed allowlisted `bank_statement_positions` source using `bank_statements.closing_balance` and `opening_balance`; it does not infer cash from cheque/instrument face values or unposted ledger activity.
+- Selects the latest statement per bank account on or before the requested `asOfDate`, with deterministic tie-breaking by statement date, import timestamp and statement ID.
+- Reports by bank, account title, currency and statement date; currency is mandatory and cross-currency totals are not produced.
+- Enforces `BANK_READ` at report version creation, publication, execution, catalog visibility and downstream report/KPI/dashboard access.
+- Added migration 0090 for the latest-statement lookup index and a PostgreSQL invariant query wired into .NET CI.
+
+Remaining before acceptance:
+- Reconciliation against the bank reconciliation workspace and tests for multiple statements on the same date, empty statement history, inactive accounts, currency isolation and tenant isolation.
+- Sensitivity policy for displaying bank account identifiers; account numbers are currently omitted from output.
+- KPI measure units and alert thresholds for bank balances and treasury amounts; API end-to-end authorization and performance/load tests.
+- CI for the latest branch head must complete successfully. Stage 8 and Batch 35 are not yet accepted.
