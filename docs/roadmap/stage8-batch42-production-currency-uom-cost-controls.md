@@ -27,6 +27,7 @@
 - `CostTransactionInput` adds optional `SourceCurrencyCode`, `SourceAmount`, and `FxRateQuoteId`.
 - For foreign-currency costs, `Amount` may be zero (server-calculated) or must equal the calculated functional amount. The source amount and quote are mandatory.
 - `ProductionMaterialConsumptionLineInput` adds optional `UnitCode`; the supplied quantity is interpreted in that unit, then normalized to the stock unit before stock/reservation checks.
+- Inventory APIs expose tenant-scoped listing and creation of item-specific conversions, with admin permission, audit event, validity window and supporting reference.
 - Cost transaction listing includes source/functional currency and FX provenance.
 
 ## Verification
