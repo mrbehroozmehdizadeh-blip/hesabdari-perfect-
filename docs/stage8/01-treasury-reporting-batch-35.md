@@ -81,3 +81,10 @@ Remaining before acceptance:
 - Sensitivity policy for displaying bank account identifiers; account numbers are currently omitted from output.
 - KPI measure units and alert thresholds for bank balances and treasury amounts; API end-to-end authorization and performance/load tests.
 - CI for the latest branch head must complete successfully. Stage 8 and Batch 35 are not yet accepted.
+
+
+## KPI measure support update
+
+- Extended the governed KPI measure catalog for instrument count, face/allocated/unallocated amounts, bank account count, opening balance and closing balance.
+- Extended the persisted measure-code column to 32 characters so the full measure identifiers are stored without truncation.
+- COUNT units are required for instrument/account counts; all monetary measures remain CURRENCY and must be interpreted within the report's mandatory currency grouping.
