@@ -134,6 +134,8 @@ public static class AnalyticsReportEndpoints
             }
             if(requestedSource=="invoice_aging" &&
                !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct))return Results.Forbid();
+            if(requestedSource=="treasury_instruments" &&
+               !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"TREASURY_READ",ct))return Results.Forbid();
             int version;
             await using(var report=new NpgsqlCommand("SELECT status,current_version FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
@@ -183,6 +185,8 @@ public static class AnalyticsReportEndpoints
                 }
                 if(sourceCode=="invoice_aging" &&
                    !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"INVOICES_READ",ct))return Results.Forbid();
+                if(sourceCode=="treasury_instruments" &&
+                   !await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"TREASURY_READ",ct))return Results.Forbid();
             }
             await using(var report=new NpgsqlCommand("SELECT status FROM analytics_report_definitions WHERE tenant_id=@t AND company_id=@c AND id=@r FOR UPDATE",c,tx)){
                 report.Parameters.AddWithValue("t",tenant);report.Parameters.AddWithValue("c",companyId);report.Parameters.AddWithValue("r",reportId);
@@ -496,12 +500,13 @@ public static class AnalyticsReportEndpoints
     }
     public static async Task<bool> CanAccessReport(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid reportId,CancellationToken ct)
     {
-        string? sensitivity;bool hasInventorySource;bool hasPayrollSource;bool hasInvoiceSource;
+        string? sensitivity;bool hasInventorySource;bool hasPayrollSource;bool hasInvoiceSource;bool hasTreasurySource;
         await using(var cmd=new NpgsqlCommand("""
             SELECT d.sensitivity,
                    COALESCE(bool_or(v.query_spec->>'source'='inventory_movements'),false),
                    COALESCE(bool_or(v.query_spec->>'source'='payroll_summary'),false),
-                   COALESCE(bool_or(v.query_spec->>'source'='invoice_aging'),false)
+                   COALESCE(bool_or(v.query_spec->>'source'='invoice_aging'),false),
+                   COALESCE(bool_or(v.query_spec->>'source'='treasury_instruments'),false)
               FROM analytics_report_definitions d
               LEFT JOIN analytics_report_versions v
                 ON v.tenant_id=d.tenant_id AND v.company_id=d.company_id AND v.report_id=d.id AND v.status='PUBLISHED'
@@ -511,7 +516,8 @@ public static class AnalyticsReportEndpoints
             cmd.Parameters.AddWithValue("t",tenant);cmd.Parameters.AddWithValue("c",company);cmd.Parameters.AddWithValue("id",reportId);
             await using var reader=await cmd.ExecuteReaderAsync(ct);
             if(!await reader.ReadAsync(ct))return false;
-            sensitivity=reader.GetString(0);hasInventorySource=reader.GetBoolean(1);hasPayrollSource=reader.GetBoolean(2);hasInvoiceSource=reader.GetBoolean(3);
+            sensitivity=reader.GetString(0);hasInventorySource=reader.GetBoolean(1);hasPayrollSource=reader.GetBoolean(2);
+            hasInvoiceSource=reader.GetBoolean(3);hasTreasurySource=reader.GetBoolean(4);
         }
         if(!await CanAccessSensitivity(c,tx,tenant,company,actor,sensitivity!,ct))return false;
         if(hasInventorySource &&
@@ -520,6 +526,8 @@ public static class AnalyticsReportEndpoints
            !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"PAYROLL_READ",ct)))return false;
         if(hasInvoiceSource &&
            !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"INVOICES_READ",ct))return false;
+        if(hasTreasurySource &&
+           !await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,"TREASURY_READ",ct))return false;
         return true;
     }
     public static async Task<bool> CanAccessKpi(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,Guid kpiId,CancellationToken ct)
