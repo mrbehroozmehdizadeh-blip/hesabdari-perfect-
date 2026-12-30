@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Globalization;
+using System.IO.Compression;
+using System.Xml.Linq;
 using Npgsql;
 
 public static class ProductionCostAnalysisEndpoints
@@ -10,7 +12,7 @@ public static class ProductionCostAnalysisEndpoints
  public static void Map(WebApplication app)
  {
   var g=app.MapGroup("/api/companies/{companyId:guid}/production/orders/{orderId:guid}/cost-analysis").RequireAuthorization();
-  g.MapGet("/",Get);g.MapGet("/export.csv",ExportCsv);g.MapPost("/snapshots",CreateSnapshot);
+  g.MapGet("/",Get);g.MapGet("/export.csv",ExportCsv);g.MapGet("/export.xlsx",ExportXlsx);g.MapPost("/snapshots",CreateSnapshot);
  }
  private sealed record ConsumptionUnitTrace(decimal EnteredQuantity,string EnteredUnitCode,decimal ConversionFactor,decimal BaseQuantity,Guid? ConversionId,string FunctionalCurrencyCode,decimal ExtendedCost);
  private sealed record MaterialLine(Guid MaterialLineId,string ItemCode,string ItemName,string StockUnitCode,decimal PlannedQuantity,decimal ActualQuantity,decimal QuantityVariance,decimal PlannedUnitCost,decimal ActualUnitCost,decimal PlannedCost,decimal ActualCost,decimal PriceVariance,decimal QuantityVarianceCost,decimal TotalCostVariance,List<ConsumptionUnitTrace> ConsumptionTraces);
@@ -112,6 +114,95 @@ public static class ProductionCostAnalysisEndpoints
   }
   await tx.CommitAsync(ct);
   return Results.File(new UTF8Encoding(true).GetBytes(output.ToString()),"text/csv; charset=utf-8",$"production-cost-{orderId:N}.csv");
+ }
+ private static async Task<IResult> ExportXlsx(Guid companyId,Guid orderId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);
+  await Tenant(c,tx,t,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PRODUCTION_WIP_READ",ct))return Results.Forbid();
+  var report=await Build(c,tx,t,companyId,orderId,ct);if(report is null)return Results.NotFound();
+  var sheets=new List<(string Name,List<object?[]> Rows)>();
+  sheets.Add(("Summary",new List<object?[]>{
+   new object?[]{"Field","Value"},
+   new object?[]{"Production order",report.OrderNumber},
+   new object?[]{"Execution status",report.ExecutionStatus},
+   new object?[]{"Functional currency",report.FunctionalCurrencyCode},
+   new object?[]{"Planned material cost",report.PlannedMaterialCost},
+   new object?[]{"Actual material cost",report.ActualMaterialCost},
+   new object?[]{"Material cost variance",report.MaterialCostVariance},
+   new object?[]{"Material cost variance percent",report.MaterialCostVariancePercent},
+   new object?[]{"Labor cost",report.LaborCost},
+   new object?[]{"Overhead cost",report.OverheadCost},
+   new object?[]{"Total actual manufacturing cost",report.TotalActualManufacturingCost},
+   new object?[]{"Planned output quantity",report.PlannedOutputQuantity},
+   new object?[]{"Good output quantity",report.GoodOutputQuantity},
+   new object?[]{"Scrap quantity",report.ScrapQuantity},
+   new object?[]{"Yield rate",report.YieldRate},
+   new object?[]{"Actual unit cost per good unit",report.ActualUnitCost},
+   new object?[]{"WIP batch",report.WipBatchId?.ToString("D")},
+   new object?[]{"WIP status",report.WipStatus}
+  }));
+  var materials=new List<object?[]>{new object?[]{"Item code","Item name","Stock unit","Planned qty","Actual qty","Qty variance","Planned unit cost","Actual unit cost","Planned cost","Actual cost","Price variance","Qty variance cost","Total cost variance"}};
+  foreach(var m in report.Materials)materials.Add(new object?[]{m.ItemCode,m.ItemName,m.StockUnitCode,m.PlannedQuantity,m.ActualQuantity,m.QuantityVariance,m.PlannedUnitCost,m.ActualUnitCost,m.PlannedCost,m.ActualCost,m.PriceVariance,m.QuantityVarianceCost,m.TotalCostVariance});
+  sheets.Add(("Materials",materials));
+  var consumption=new List<object?[]>{new object?[]{"Item code","Item name","Entered quantity","Entered unit","Conversion factor","Base quantity","Conversion id","Functional currency","Extended cost"}};
+  foreach(var m in report.Materials)foreach(var x in m.ConsumptionTraces)consumption.Add(new object?[]{m.ItemCode,m.ItemName,x.EnteredQuantity,x.EnteredUnitCode,x.ConversionFactor,x.BaseQuantity,x.ConversionId?.ToString("D"),x.FunctionalCurrencyCode,x.ExtendedCost});
+  sheets.Add(("Consumption",consumption));
+  var costs=new List<object?[]>{new object?[]{"Cost class","Transaction number","Date","Source currency","Source amount","FX rate","FX quote id","Functional currency","Functional amount","Journal status"}};
+  foreach(var x in report.ActualCostSources)costs.Add(new object?[]{x.CostClass,x.TransactionNumber,x.TransactionDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),x.SourceCurrencyCode,x.SourceAmount,x.AppliedExchangeRate,x.FxRateQuoteId?.ToString("D"),x.FunctionalCurrencyCode,x.FunctionalAmount,x.JournalStatus});
+  sheets.Add(("Actual Costs",costs));
+  var bytes=BuildXlsx(sheets);
+  await using(var audit=new NpgsqlCommand("""
+   INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload)
+   VALUES(@t,@c,@a,'PRODUCTION_COST_REPORT_EXPORTED','PRODUCTION_ORDER',@o,@p::jsonb)
+   """,c,tx))
+  {
+   audit.Parameters.AddWithValue("t",t);audit.Parameters.AddWithValue("c",companyId);audit.Parameters.AddWithValue("a",a);audit.Parameters.AddWithValue("o",orderId);
+   audit.Parameters.AddWithValue("p",JsonSerializer.Serialize(new{format="XLSX",functionalCurrency=report.FunctionalCurrencyCode,materialLines=report.Materials.Count,costSources=report.ActualCostSources.Count}));
+   await audit.ExecuteNonQueryAsync(ct);
+  }
+  await tx.CommitAsync(ct);
+  return Results.File(bytes,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"production-cost-{orderId:N}.xlsx");
+ }
+ private static byte[] BuildXlsx(List<(string Name,List<object?[]> Rows)> sheets)
+ {
+  XNamespace main="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  XNamespace rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  XNamespace pkg="http://schemas.openxmlformats.org/package/2006/relationships";
+  using var stream=new MemoryStream();
+  using(var zip=new ZipArchive(stream,ZipArchiveMode.Create,true))
+  {
+   void Add(string name,XDocument doc){var entry=zip.CreateEntry(name,CompressionLevel.Optimal);using var writer=new StreamWriter(entry.Open(),new UTF8Encoding(false));doc.Save(writer);}
+   Add("[Content_Types].xml",new XDocument(new XElement("Types",new XAttribute("xmlns","http://schemas.openxmlformats.org/package/2006/content-types"),new XElement("Default",new XAttribute("Extension","rels"),new XAttribute("ContentType","application/vnd.openxmlformats-package.relationships+xml")),new XElement("Default",new XAttribute("Extension","xml"),new XAttribute("ContentType","application/xml")),new XElement("Override",new XAttribute("PartName","/xl/workbook.xml"),new XAttribute("ContentType","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")),sheets.Select((s,i)=>new XElement("Override",new XAttribute("PartName",$"/xl/worksheets/sheet{i+1}.xml"),new XAttribute("ContentType","application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))))));
+   Add("_rels/.rels",new XDocument(new XElement(pkg+"Relationships",new XElement(pkg+"Relationship",new XAttribute("Id","rId1"),new XAttribute("Type","http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"),new XAttribute("Target","xl/workbook.xml")))));
+   Add("xl/workbook.xml",new XDocument(new XElement(main+"workbook",new XAttribute(XNamespace.Xmlns+"r",rel),new XElement(main+"sheets",sheets.Select((s,i)=>new XElement(main+"sheet",new XAttribute("name",s.Name),new XAttribute("sheetId",i+1),new XAttribute(rel+"id",$"rId{i+1}")))))));
+   Add("xl/_rels/workbook.xml.rels",new XDocument(new XElement(pkg+"Relationships",sheets.Select((s,i)=>new XElement(pkg+"Relationship",new XAttribute("Id",$"rId{i+1}"),new XAttribute("Type","http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"),new XAttribute("Target",$"worksheets/sheet{i+1}.xml"))))));
+   for(var i=0;i<sheets.Count;i++)
+   {
+    var rows=new XElement(main+"sheetData");
+    for(var ri=0;ri<sheets[i].Rows.Count;ri++)
+    {
+     var row=new XElement(main+"row",new XAttribute("r",ri+1));
+     for(var ci=0;ci<sheets[i].Rows[ri].Length;ci++)
+     {
+      var value=sheets[i].Rows[ri][ci];if(value is null)continue;
+      var cellRef=ColumnName(ci+1)+(ri+1);
+      if(value is decimal or int or long or double)
+       row.Add(new XElement(main+"c",new XAttribute("r",cellRef),new XElement(main+"v",Convert.ToString(value,CultureInfo.InvariantCulture))));
+      else
+       row.Add(new XElement(main+"c",new XAttribute("r",cellRef),new XAttribute("t","inlineStr"),new XElement(main+"is",new XElement(main+"t",new XAttribute(XNamespace.Xml+"space","preserve"),Convert.ToString(value,CultureInfo.InvariantCulture)??""))));
+     }
+     rows.Add(row);
+    }
+    Add($"xl/worksheets/sheet{i+1}.xml",new XDocument(new XElement(main+"worksheet",rows)));
+   }
+  }
+  return stream.ToArray();
+ }
+ private static string ColumnName(int column)
+ {
+  var name="";while(column>0){var rem=(column-1)%26;name=(char)('A'+rem)+name;column=(column-1)/26;}return name;
  }
  private static string CsvEscape(string value,bool untrustedText)
  {
