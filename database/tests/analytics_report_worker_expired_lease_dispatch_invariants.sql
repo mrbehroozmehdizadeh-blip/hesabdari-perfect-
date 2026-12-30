@@ -31,10 +31,10 @@ BEGIN
  UPDATE analytics_report_definitions SET status='ACTIVE',current_version=1 WHERE tenant_id=t;
  INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters,status,next_attempt_at)
  VALUES(run1,t,c_queued,r1,v1,a,'{"asOfDate":"2026-12-30"}'::jsonb,'QUEUED',clock_timestamp()-interval '1 second');
- INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters,status,
+ INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters,status,started_at,
    attempt_count,max_attempts,worker_id,heartbeat_at,lease_expires_at)
  VALUES
- (run2,t,c_expired,r2,v2,a,'{"asOfDate":"2026-12-30"}'::jsonb,'RUNNING',1,3,'stale-worker',
+ (run2,t,c_expired,r2,v2,a,'{"asOfDate":"2026-12-30"}'::jsonb,'RUNNING',clock_timestamp()-interval '2 minutes',1,3,'stale-worker',
   clock_timestamp()-interval '2 minutes',clock_timestamp()-interval '1 minute'),
  (run3,t,c_ineligible,r3,v3,a,'{"asOfDate":"2026-12-30"}'::jsonb,'QUEUED',0,3,NULL,NULL,NULL);
  UPDATE analytics_report_runs SET next_attempt_at=clock_timestamp()+interval '1 hour' WHERE id=run3;
