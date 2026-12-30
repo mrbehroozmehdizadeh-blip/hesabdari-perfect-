@@ -17,9 +17,9 @@ BEGIN
   '{"asOfDate":{"type":"date","required":true}}'::jsonb,'{"columns":["debit"]}'::jsonb,actor);
  UPDATE analytics_report_versions SET status='PUBLISHED',published_by=actor,published_at=now() WHERE id=version_id;
  UPDATE analytics_report_definitions SET status='ACTIVE',current_version=1 WHERE id=report;
- INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters)
- VALUES(run_ok,t,c,report,version_id,actor,'{"asOfDate":"2026-12-30"}'::jsonb),
-       (run_fail,t,c,report,version_id,actor,'{"asOfDate":"2026-12-30"}'::jsonb);
+ INSERT INTO analytics_report_runs(id,tenant_id,company_id,report_id,report_version_id,requested_by,parameters,requested_at)
+ VALUES(run_ok,t,c,report,version_id,actor,'{"asOfDate":"2026-12-30"}'::jsonb,clock_timestamp()-interval '1 minute'),
+       (run_fail,t,c,report,version_id,actor,'{"asOfDate":"2026-12-30"}'::jsonb,clock_timestamp());
 
  PERFORM * FROM claim_next_analytics_report_run(t,c,'finalize-worker',60);
  ok:=complete_analytics_report_worker_run(t,c,run_ok,'finalize-worker','[{"debit":10}]'::jsonb,actor);
