@@ -214,17 +214,18 @@ public static class AnalyticsKpiEndpoints
             await tx.CommitAsync(ct);return Results.Ok(rows);
         });
     }
+    internal static string? RequiredSourcePermission(string source) => source switch
+    {
+        "inventory_movements"=>"INVENTORY_READ",
+        "payroll_summary"=>"PAYROLL_READ",
+        "invoice_aging"=>"INVOICES_READ",
+        "treasury_instruments"=>"TREASURY_READ",
+        "bank_statement_positions"=>"BANK_READ",
+        _=>null
+    };
     private static async Task<bool> HasSourcePermission(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,string source,CancellationToken ct)
     {
-        var permission=source switch
-        {
-            "inventory_movements"=>"INVENTORY_READ",
-            "payroll_summary"=>"PAYROLL_READ",
-            "invoice_aging"=>"INVOICES_READ",
-            "treasury_instruments"=>"TREASURY_READ",
-            "bank_statement_positions"=>"BANK_READ",
-            _=>null
-        };
+        var permission=RequiredSourcePermission(source);
         return permission is null || await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,permission,ct);
     }
     private static bool Identity(ClaimsPrincipal p,out Guid tenant,out Guid actor){tenant=Guid.Empty;actor=Guid.Empty;return Guid.TryParse(p.FindFirst("tenant_id")?.Value,out tenant)&&Guid.TryParse(p.FindFirst("sub")?.Value??p.FindFirst(ClaimTypes.NameIdentifier)?.Value,out actor);}
