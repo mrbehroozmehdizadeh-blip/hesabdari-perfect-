@@ -41,6 +41,11 @@ BEGIN
   RAISE EXCEPTION 'Expired first attempt was not safely returned to the queue';
  END IF;
 
+ -- Recovery applies production backoff. Advance the test fixture to the retry boundary
+ -- so the second claim is deterministic without sleeping or weakening queue semantics.
+ UPDATE analytics_report_runs SET next_attempt_at=clock_timestamp()
+  WHERE tenant_id=t AND company_id=c AND id=run_id AND status='QUEUED';
+
  SELECT * INTO claimed FROM claim_next_analytics_report_run(t,c,'worker-test-2',60);
  IF claimed.run_id IS DISTINCT FROM run_id OR claimed.attempt_count<>2 THEN
   RAISE EXCEPTION 'Recovered report run was not claimed for its second attempt';
