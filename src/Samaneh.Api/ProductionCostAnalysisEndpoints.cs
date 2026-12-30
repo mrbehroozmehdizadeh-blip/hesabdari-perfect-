@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Globalization;
 using Npgsql;
 
 public static class ProductionCostAnalysisEndpoints
@@ -9,7 +10,7 @@ public static class ProductionCostAnalysisEndpoints
  public static void Map(WebApplication app)
  {
   var g=app.MapGroup("/api/companies/{companyId:guid}/production/orders/{orderId:guid}/cost-analysis").RequireAuthorization();
-  g.MapGet("/",Get);g.MapPost("/snapshots",CreateSnapshot);
+  g.MapGet("/",Get);g.MapGet("/export.csv",ExportCsv);g.MapPost("/snapshots",CreateSnapshot);
  }
  private sealed record ConsumptionUnitTrace(decimal EnteredQuantity,string EnteredUnitCode,decimal ConversionFactor,decimal BaseQuantity,Guid? ConversionId,string FunctionalCurrencyCode,decimal ExtendedCost);
  private sealed record MaterialLine(Guid MaterialLineId,string ItemCode,string ItemName,string StockUnitCode,decimal PlannedQuantity,decimal ActualQuantity,decimal QuantityVariance,decimal PlannedUnitCost,decimal ActualUnitCost,decimal PlannedCost,decimal ActualCost,decimal PriceVariance,decimal QuantityVarianceCost,decimal TotalCostVariance,List<ConsumptionUnitTrace> ConsumptionTraces);
@@ -60,6 +61,62 @@ public static class ProductionCostAnalysisEndpoints
  {
   if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await Tenant(c,tx,t,ct);if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PRODUCTION_WIP_READ",ct))return Results.Forbid();
   var report=await Build(c,tx,t,companyId,orderId,ct);if(report is null)return Results.NotFound();await tx.CommitAsync(ct);return Results.Ok(report);
+ }
+ private static async Task<IResult> ExportCsv(Guid companyId,Guid orderId,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
+ {
+  if(!Identity(user,out var t,out var a)||ds is null)return Results.Unauthorized();
+  await using var c=await ds.OpenConnectionAsync(ct);
+  await using var tx=await c.BeginTransactionAsync(ct);
+  await Tenant(c,tx,t,ct);
+  if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PRODUCTION_WIP_READ",ct))return Results.Forbid();
+  var report=await Build(c,tx,t,companyId,orderId,ct);
+  if(report is null)return Results.NotFound();
+  var headers=new[]{"record_type","production_order_id","order_number","execution_status","functional_currency_code","material_code","material_name","stock_unit_code","entered_quantity","entered_unit_code","conversion_factor","base_quantity","conversion_id","planned_quantity","actual_quantity","quantity_variance","planned_unit_cost","actual_unit_cost","planned_cost","actual_cost","price_variance","quantity_variance_cost","total_cost_variance","cost_class","transaction_number","transaction_date","source_currency_code","source_amount","applied_exchange_rate","fx_rate_quote_id","functional_amount","journal_status","planned_output_quantity","good_output_quantity","scrap_quantity","yield_rate","total_actual_manufacturing_cost","actual_unit_cost_per_good_unit","wip_batch_id","wip_status"};
+  var output=new StringBuilder();
+  output.AppendLine(string.Join(",",headers));
+  string N(decimal value)=>value.ToString(CultureInfo.InvariantCulture);
+  string S(string? value)=>CsvEscape(value??"",true);
+  string V(decimal value)=>CsvEscape(N(value),false);
+  string G(Guid? value)=>value?.ToString("D")??"";
+  string[] Base(string type)=>new[]{type,G(report.ProductionOrderId),S(report.OrderNumber),S(report.ExecutionStatus),S(report.FunctionalCurrencyCode)};
+  var summary=Base("SUMMARY");
+  output.AppendLine(string.Join(",",summary.Concat(new string[27]).Concat(new[]{V(report.PlannedOutputQuantity),V(report.GoodOutputQuantity),V(report.ScrapQuantity),V(report.YieldRate),V(report.TotalActualManufacturingCost),report.ActualUnitCost is decimal unit?V(unit):"",G(report.WipBatchId),S(report.WipStatus)})));
+  foreach(var material in report.Materials)
+  {
+   var row=Base("MATERIAL").Concat(new[]{S(material.ItemCode),S(material.ItemName),S(material.StockUnitCode)})
+    .Concat(new string[0])
+    .Concat(new[]{V(material.PlannedQuantity),V(material.ActualQuantity),V(material.QuantityVariance),V(material.PlannedUnitCost),V(material.ActualUnitCost),V(material.PlannedCost),V(material.ActualCost),V(material.PriceVariance),V(material.QuantityVarianceCost),V(material.TotalCostVariance)})
+    .Concat(new string[17]).ToArray();
+   output.AppendLine(string.Join(",",row));
+   foreach(var trace in material.ConsumptionTraces)
+   {
+    var rowTrace=Base("CONSUMPTION").Concat(new[]{S(material.ItemCode),S(material.ItemName),S(material.StockUnitCode),V(trace.EnteredQuantity),S(trace.EnteredUnitCode),V(trace.ConversionFactor),V(trace.BaseQuantity),G(trace.ConversionId)})
+     .Concat(new string[22]).ToArray();
+    output.AppendLine(string.Join(",",rowTrace));
+   }
+  }
+  foreach(var source in report.ActualCostSources)
+  {
+   var row=Base("ACTUAL_COST").Concat(new string[18]).Concat(new[]{S(source.CostClass),S(source.TransactionNumber),S(source.TransactionDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)),S(source.SourceCurrencyCode),V(source.SourceAmount),V(source.AppliedExchangeRate),G(source.FxRateQuoteId),S(source.FunctionalCurrencyCode),V(source.FunctionalAmount),S(source.JournalStatus)})
+    .Concat(new string[8]).ToArray();
+   output.AppendLine(string.Join(",",row));
+  }
+  await using(var audit=new NpgsqlCommand("""
+   INSERT INTO audit_events(tenant_id,company_id,actor_id,event_type,entity_type,entity_id,payload)
+   VALUES(@t,@c,@a,'PRODUCTION_COST_REPORT_EXPORTED','PRODUCTION_ORDER',@o,@p::jsonb)
+   """,c,tx))
+  {
+   audit.Parameters.AddWithValue("t",t);audit.Parameters.AddWithValue("c",companyId);audit.Parameters.AddWithValue("a",a);audit.Parameters.AddWithValue("o",orderId);
+   audit.Parameters.AddWithValue("p",JsonSerializer.Serialize(new{format="CSV",functionalCurrency=report.FunctionalCurrencyCode,materialLines=report.Materials.Count,costSources=report.ActualCostSources.Count}));
+   await audit.ExecuteNonQueryAsync(ct);
+  }
+  await tx.CommitAsync(ct);
+  return Results.File(new UTF8Encoding(true).GetBytes(output.ToString()),"text/csv; charset=utf-8",$"production-cost-{orderId:N}.csv");
+ }
+ private static string CsvEscape(string value,bool untrustedText)
+ {
+  if(untrustedText&&value.Length>0&&(value[0] is '=' or '+' or '-' or '@' or '\t' or '\r'))value="'"+value;
+  return "\""+value.Replace("\"","\"\"")+"\"";
  }
  private static async Task<IResult> CreateSnapshot(Guid companyId,Guid orderId,ProductionCostVarianceSnapshotInput input,ClaimsPrincipal user,NpgsqlDataSource? ds,CancellationToken ct)
  {
