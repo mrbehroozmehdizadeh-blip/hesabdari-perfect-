@@ -569,6 +569,53 @@ public static class AnalyticsReportEndpoints
                 output.AppendLine(string.Join(",",columns.Select(key=>row.TryGetProperty(key,out var v)?CsvEscape(v.ToString()):"")));
             return Results.File(new UTF8Encoding(true).GetBytes(output.ToString()),"text/csv; charset=utf-8",$"report-{runId}.csv");
         });
+
+        group.MapPost("/runs/{runId:guid}/cancel", async Task<IResult> (Guid companyId, Guid runId, ClaimsPrincipal user, NpgsqlDataSource? ds, CancellationToken ct) =>
+        {
+            if (!Identity(user, out var tenant, out var actor) || ds is null) return Results.Unauthorized();
+            await using var c = await ds.OpenConnectionAsync(ct);
+            await using var tx = await c.BeginTransactionAsync(ct);
+            await SetTenant(c, tx, tenant, ct);
+            if (!await AuthorizationQueries.HasPermission(c, tx, tenant, companyId, actor, "REPORT_RUN", ct)) return Results.Forbid();
+            if (!await CanAccessRun(c, tx, tenant, companyId, actor, runId, ct)) return Results.Forbid();
+
+            Guid reportId;
+            await using (var cancel = new NpgsqlCommand("""
+                UPDATE analytics_report_runs
+                   SET status='CANCELLED',
+                       started_at=COALESCE(started_at,requested_at),
+                       finished_at=now()
+                 WHERE tenant_id=@t AND company_id=@c AND id=@id
+                   AND requested_by=@actor AND status='QUEUED'
+                RETURNING report_id
+                """, c, tx))
+            {
+                cancel.Parameters.AddWithValue("t", tenant);
+                cancel.Parameters.AddWithValue("c", companyId);
+                cancel.Parameters.AddWithValue("id", runId);
+                cancel.Parameters.AddWithValue("actor", actor);
+                var value = await cancel.ExecuteScalarAsync(ct);
+                if (value is not Guid id)
+                {
+                    await using var state = new NpgsqlCommand("""
+                        SELECT status,requested_by FROM analytics_report_runs
+                         WHERE tenant_id=@t AND company_id=@c AND id=@id
+                        """, c, tx);
+                    state.Parameters.AddWithValue("t", tenant);
+                    state.Parameters.AddWithValue("c", companyId);
+                    state.Parameters.AddWithValue("id", runId);
+                    await using var reader = await state.ExecuteReaderAsync(ct);
+                    if (!await reader.ReadAsync(ct) || reader.GetGuid(1) != actor) return Results.NotFound();
+                    return Results.Conflict(new { error = "فقط اجرای در صف و متعلق به درخواست‌کننده قابل لغو است.", status = reader.GetString(0) });
+                }
+                reportId = id;
+            }
+
+            await Audit(c, tx, tenant, companyId, actor, "ANALYTICS_REPORT_RUN_CANCELLED",
+                "ANALYTICS_REPORT_RUN", runId, new { reportId }, ct);
+            await tx.CommitAsync(ct);
+            return Results.Ok(new { runId, reportId, status = "CANCELLED" });
+        });
     }
 
 
