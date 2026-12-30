@@ -5,7 +5,7 @@ BEGIN;
 CREATE OR REPLACE FUNCTION list_analytics_report_worker_scopes()
 RETURNS TABLE(tenant_id uuid, company_id uuid)
 LANGUAGE sql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
 SET row_security = off
