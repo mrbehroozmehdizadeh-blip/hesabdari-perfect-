@@ -71,7 +71,7 @@ public static class ProductionCostAnalysisEndpoints
   if(!await AuthorizationQueries.HasPermission(c,tx,t,companyId,a,"PRODUCTION_WIP_READ",ct))return Results.Forbid();
   var report=await Build(c,tx,t,companyId,orderId,ct);
   if(report is null)return Results.NotFound();
-  var headers=new[]{"record_type","production_order_id","order_number","execution_status","functional_currency_code","material_code","material_name","stock_unit_code","entered_quantity","entered_unit_code","conversion_factor","base_quantity","conversion_id","planned_quantity","actual_quantity","quantity_variance","planned_unit_cost","actual_unit_cost","planned_cost","actual_cost","price_variance","quantity_variance_cost","total_cost_variance","cost_class","transaction_number","transaction_date","source_currency_code","source_amount","applied_exchange_rate","fx_rate_quote_id","functional_amount","journal_status","planned_output_quantity","good_output_quantity","scrap_quantity","yield_rate","total_actual_manufacturing_cost","actual_unit_cost_per_good_unit","wip_batch_id","wip_status"};
+  var headers=new[]{"record_type","production_order_id","order_number","execution_status","functional_currency_code","material_code","material_name","stock_unit_code","entered_quantity","entered_unit_code","conversion_factor","base_quantity","conversion_id","planned_quantity","actual_quantity","quantity_variance","planned_unit_cost","actual_unit_cost","planned_cost","actual_cost","price_variance","quantity_variance_cost","total_cost_variance","cost_class","transaction_number","transaction_date","source_currency_code","source_amount","applied_exchange_rate","fx_rate_quote_id","functional_amount","journal_status","planned_output_quantity","good_output_quantity","scrap_quantity","yield_rate","total_actual_manufacturing_cost","actual_unit_cost_per_good_unit","wip_batch_id","wip_status","planned_material_cost","actual_material_cost","material_cost_variance","material_cost_variance_percent","labor_cost","overhead_cost"};
   var output=new StringBuilder();
   output.AppendLine(string.Join(",",headers));
   string N(decimal value)=>value.ToString(CultureInfo.InvariantCulture);
@@ -80,25 +80,25 @@ public static class ProductionCostAnalysisEndpoints
   string G(Guid? value)=>value?.ToString("D")??"";
   string[] Base(string type)=>new[]{type,G(report.ProductionOrderId),S(report.OrderNumber),S(report.ExecutionStatus),S(report.FunctionalCurrencyCode)};
   var summary=Base("SUMMARY");
-  output.AppendLine(string.Join(",",summary.Concat(new string[27]).Concat(new[]{V(report.PlannedOutputQuantity),V(report.GoodOutputQuantity),V(report.ScrapQuantity),V(report.YieldRate),V(report.TotalActualManufacturingCost),report.ActualUnitCost is decimal unit?V(unit):"",G(report.WipBatchId),S(report.WipStatus)})));
+  output.AppendLine(string.Join(",",summary.Concat(new string[27]).Concat(new[]{V(report.PlannedOutputQuantity),V(report.GoodOutputQuantity),V(report.ScrapQuantity),V(report.YieldRate),V(report.TotalActualManufacturingCost),report.ActualUnitCost is decimal unit?V(unit):"",G(report.WipBatchId),S(report.WipStatus),V(report.PlannedMaterialCost),V(report.ActualMaterialCost),V(report.MaterialCostVariance),report.MaterialCostVariancePercent is decimal variancePercent?V(variancePercent):"",V(report.LaborCost),V(report.OverheadCost)})));
   foreach(var material in report.Materials)
   {
    var row=Base("MATERIAL").Concat(new[]{S(material.ItemCode),S(material.ItemName),S(material.StockUnitCode)})
     .Concat(new string[5])
     .Concat(new[]{V(material.PlannedQuantity),V(material.ActualQuantity),V(material.QuantityVariance),V(material.PlannedUnitCost),V(material.ActualUnitCost),V(material.PlannedCost),V(material.ActualCost),V(material.PriceVariance),V(material.QuantityVarianceCost),V(material.TotalCostVariance)})
-    .Concat(new string[17]).ToArray();
+    .Concat(new string[23]).ToArray();
    output.AppendLine(string.Join(",",row));
    foreach(var trace in material.ConsumptionTraces)
    {
     var rowTrace=Base("CONSUMPTION").Concat(new[]{S(material.ItemCode),S(material.ItemName),S(material.StockUnitCode),V(trace.EnteredQuantity),S(trace.EnteredUnitCode),V(trace.ConversionFactor),V(trace.BaseQuantity),G(trace.ConversionId)})
-     .Concat(new string[27]).ToArray();
+     .Concat(new string[33]).ToArray();
     output.AppendLine(string.Join(",",rowTrace));
    }
   }
   foreach(var source in report.ActualCostSources)
   {
    var row=Base("ACTUAL_COST").Concat(new string[18]).Concat(new[]{S(source.CostClass),S(source.TransactionNumber),S(source.TransactionDate.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)),S(source.SourceCurrencyCode),V(source.SourceAmount),V(source.AppliedExchangeRate),G(source.FxRateQuoteId),S(source.FunctionalCurrencyCode),V(source.FunctionalAmount),S(source.JournalStatus)})
-    .Concat(new string[8]).ToArray();
+    .Concat(new string[14]).ToArray();
    output.AppendLine(string.Join(",",row));
   }
   await using(var audit=new NpgsqlCommand("""
