@@ -214,7 +214,7 @@ public static class AnalyticsKpiEndpoints
             await tx.CommitAsync(ct);return Results.Ok(rows);
         });
     }
-    internal static string? RequiredSourcePermission(string source) => source switch
+    public static string? RequiredSourcePermission(string source) => source switch
     {
         "inventory_movements"=>"INVENTORY_READ",
         "payroll_summary"=>"PAYROLL_READ",
