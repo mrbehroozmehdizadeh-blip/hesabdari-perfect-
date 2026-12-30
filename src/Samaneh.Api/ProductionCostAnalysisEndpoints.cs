@@ -84,14 +84,14 @@ public static class ProductionCostAnalysisEndpoints
   foreach(var material in report.Materials)
   {
    var row=Base("MATERIAL").Concat(new[]{S(material.ItemCode),S(material.ItemName),S(material.StockUnitCode)})
-    .Concat(new string[0])
+    .Concat(new string[5])
     .Concat(new[]{V(material.PlannedQuantity),V(material.ActualQuantity),V(material.QuantityVariance),V(material.PlannedUnitCost),V(material.ActualUnitCost),V(material.PlannedCost),V(material.ActualCost),V(material.PriceVariance),V(material.QuantityVarianceCost),V(material.TotalCostVariance)})
     .Concat(new string[17]).ToArray();
    output.AppendLine(string.Join(",",row));
    foreach(var trace in material.ConsumptionTraces)
    {
     var rowTrace=Base("CONSUMPTION").Concat(new[]{S(material.ItemCode),S(material.ItemName),S(material.StockUnitCode),V(trace.EnteredQuantity),S(trace.EnteredUnitCode),V(trace.ConversionFactor),V(trace.BaseQuantity),G(trace.ConversionId)})
-     .Concat(new string[22]).ToArray();
+     .Concat(new string[27]).ToArray();
     output.AppendLine(string.Join(",",rowTrace));
    }
   }
