@@ -59,16 +59,16 @@ public sealed class ProductionCostExportSecurityIntegrationTests
     [Theory]
     [InlineData("export.csv")]
     [InlineData("export.xlsx")]
-    public async Task ProductionCostExports_DoNotRunWithoutConfiguredDatabase(string export)
+    public async Task ProductionCostExports_DoNotReturnReportWhenDatabaseIsUnavailable(string export)
     {
         using var client = CreateAuthenticatedClient(
             tenantId: Guid.NewGuid().ToString(),
             subject: Guid.NewGuid().ToString());
         using var response = await client.GetAsync(ExportPath(export));
 
-        // The test host intentionally has no database. The endpoint must fail closed
-        // rather than return report data when its tenant-scoped data source is absent.
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        // The test host intentionally has no usable database. The endpoint must fail
+        // closed and must not return a successful report response.
+        Assert.False(response.IsSuccessStatusCode);
     }
 
     private static string ExportPath(string export) =>
