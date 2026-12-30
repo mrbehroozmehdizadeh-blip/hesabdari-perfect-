@@ -24,7 +24,7 @@ BEGIN
  PERFORM * FROM claim_next_analytics_report_run(t,c,'payload-worker',60);
  SELECT x.run_id,x.report_id,x.report_version_id,x.requested_by,x.parameters,x.query_spec,x.report_sensitivity,x.attempt_count
    INTO found_run,found_report,found_version,found_actor,found_parameters,found_query,found_sensitivity,found_attempt
-   FROM get_claimed_analytics_report_worker_run(t,c,run_id,'payload-worker') x;
+   FROM get_claimed_analytics_report_worker_run(t,c,run_id,'payload-worker'::varchar) x;
  IF found_run IS DISTINCT FROM run_id OR found_report IS DISTINCT FROM report OR
     found_version IS DISTINCT FROM version_id OR found_actor IS DISTINCT FROM actor OR
     found_parameters->>'asOfDate' IS DISTINCT FROM '2026-12-30' OR
@@ -32,11 +32,11 @@ BEGIN
     found_sensitivity IS DISTINCT FROM 'CONFIDENTIAL' OR found_attempt IS DISTINCT FROM 1 THEN
   RAISE EXCEPTION 'Lease owner did not receive the complete immutable report execution envelope';
  END IF;
- IF EXISTS(SELECT 1 FROM get_claimed_analytics_report_worker_run(t,c,run_id,'other-worker')) THEN
+ IF EXISTS(SELECT 1 FROM get_claimed_analytics_report_worker_run(t,c,run_id,'other-worker'::varchar)) THEN
   RAISE EXCEPTION 'A non-owner worker read another worker execution envelope';
  END IF;
  UPDATE analytics_report_runs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=run_id;
- IF EXISTS(SELECT 1 FROM get_claimed_analytics_report_worker_run(t,c,run_id,'payload-worker')) THEN
+ IF EXISTS(SELECT 1 FROM get_claimed_analytics_report_worker_run(t,c,run_id,'payload-worker'::varchar)) THEN
   RAISE EXCEPTION 'An expired lease owner read a report execution envelope';
  END IF;
 END $analytics_worker_payload_test$;
