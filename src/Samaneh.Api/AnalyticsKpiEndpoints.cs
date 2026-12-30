@@ -106,6 +106,7 @@ public static class AnalyticsKpiEndpoints
                 measure=reader.GetString(0);sourceReportId=reader.GetGuid(1);sourceCode=reader.GetString(2);await reader.CloseAsync();
             }
             if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,sourceReportId,ct))return Results.Forbid();
+            if(!await HasSourcePermission(c,tx,tenant,companyId,actor,sourceCode,ct))return Results.Forbid();
             decimal total=0m;
             await using(var result=new NpgsqlCommand("""
                 SELECT x.result_json::text,r.parameters::text FROM analytics_report_runs r
@@ -188,12 +189,20 @@ public static class AnalyticsKpiEndpoints
             if(!Identity(user,out var tenant,out var actor)||ds is null)return Results.Unauthorized();
             await using var c=await ds.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);await SetTenant(c,tx,tenant,ct);
             if(!await AuthorizationQueries.HasPermission(c,tx,tenant,companyId,actor,"ANALYTICS_KPI_READ",ct))return Results.Forbid();
-            Guid sourceReportId;
-            await using(var source=new NpgsqlCommand("SELECT report_id FROM analytics_kpi_definitions WHERE tenant_id=@t AND company_id=@c AND id=@k",c,tx)){
+            Guid sourceReportId;string sourceCode;
+            await using(var source=new NpgsqlCommand("""
+                SELECT k.report_id,v.query_spec->>'source'
+                  FROM analytics_kpi_definitions k
+                  JOIN analytics_report_versions v ON v.tenant_id=k.tenant_id AND v.company_id=k.company_id AND v.id=k.report_version_id
+                 WHERE k.tenant_id=@t AND k.company_id=@c AND k.id=@k
+                """,c,tx)){
                 source.Parameters.AddWithValue("t",tenant);source.Parameters.AddWithValue("c",companyId);source.Parameters.AddWithValue("k",kpiId);
-                var value=await source.ExecuteScalarAsync(ct);if(value is not Guid id)return Results.NotFound();sourceReportId=id;
+                await using var reader=await source.ExecuteReaderAsync(ct);
+                if(!await reader.ReadAsync(ct))return Results.NotFound();
+                sourceReportId=reader.GetGuid(0);sourceCode=reader.GetString(1);await reader.CloseAsync();
             }
             if(!await AnalyticsReportEndpoints.CanAccessReport(c,tx,tenant,companyId,actor,sourceReportId,ct))return Results.Forbid();
+            if(!await HasSourcePermission(c,tx,tenant,companyId,actor,sourceCode,ct))return Results.Forbid();
             await using var cmd=new NpgsqlCommand("""
                 SELECT id,report_run_id,period_start,period_end,value,target_value,recorded_at
                  FROM analytics_kpi_snapshots WHERE tenant_id=@t AND company_id=@c AND kpi_id=@k ORDER BY period_end DESC LIMIT 500
@@ -204,6 +213,20 @@ public static class AnalyticsKpiEndpoints
                     value=r.GetDecimal(4),target=r.IsDBNull(5)?(decimal?)null:r.GetDecimal(5),recordedAt=r.GetFieldValue<DateTimeOffset>(6)});
             await tx.CommitAsync(ct);return Results.Ok(rows);
         });
+    }
+    public static string? RequiredSourcePermission(string source) => source switch
+    {
+        "inventory_movements"=>"INVENTORY_READ",
+        "payroll_summary"=>"PAYROLL_READ",
+        "invoice_aging"=>"INVOICES_READ",
+        "treasury_instruments"=>"TREASURY_READ",
+        "bank_statement_positions"=>"BANK_READ",
+        _=>null
+    };
+    private static async Task<bool> HasSourcePermission(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,Guid company,Guid actor,string source,CancellationToken ct)
+    {
+        var permission=RequiredSourcePermission(source);
+        return permission is null || await AuthorizationQueries.HasPermission(c,tx,tenant,company,actor,permission,ct);
     }
     private static bool Identity(ClaimsPrincipal p,out Guid tenant,out Guid actor){tenant=Guid.Empty;actor=Guid.Empty;return Guid.TryParse(p.FindFirst("tenant_id")?.Value,out tenant)&&Guid.TryParse(p.FindFirst("sub")?.Value??p.FindFirst(ClaimTypes.NameIdentifier)?.Value,out actor);}
     private static async Task SetTenant(NpgsqlConnection c,NpgsqlTransaction tx,Guid tenant,CancellationToken ct){await using var cmd=new NpgsqlCommand("SELECT set_config('app.tenant_id',@tenant,true)",c,tx);cmd.Parameters.AddWithValue("tenant",tenant.ToString());await cmd.ExecuteNonQueryAsync(ct);}
