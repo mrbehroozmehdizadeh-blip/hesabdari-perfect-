@@ -71,6 +71,28 @@ public sealed class ProductionCostExportSecurityIntegrationTests
         Assert.False(response.IsSuccessStatusCode);
     }
 
+    [Fact]
+    public async Task AnalyticsReportRunCancellation_RejectsAnonymousRequests()
+    {
+        using var client = _factory.CreateClient();
+        using var response = await client.PostAsync(
+            $"/api/companies/{Guid.NewGuid()}/analytics/reports/runs/{Guid.NewGuid()}/cancel",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnalyticsReportRunCancellation_RejectsTokenWithoutTenantClaim()
+    {
+        using var client = CreateAuthenticatedClient(tenantId: null, subject: Guid.NewGuid().ToString());
+        using var response = await client.PostAsync(
+            $"/api/companies/{Guid.NewGuid()}/analytics/reports/runs/{Guid.NewGuid()}/cancel",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     private static string ExportPath(string export) =>
         $"/api/companies/{Guid.NewGuid()}/production/orders/{Guid.NewGuid()}/cost-analysis/{export}";
 
