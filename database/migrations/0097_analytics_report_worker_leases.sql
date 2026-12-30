@@ -13,7 +13,10 @@ ALTER TABLE analytics_report_runs
 ALTER TABLE analytics_report_runs
   ADD CONSTRAINT ck_analytics_run_attempts CHECK(attempt_count>=0 AND max_attempts BETWEEN 1 AND 10 AND attempt_count<=max_attempts),
   ADD CONSTRAINT ck_analytics_run_lease CHECK(
-    (status='RUNNING' AND worker_id IS NOT NULL AND lease_expires_at IS NOT NULL AND heartbeat_at IS NOT NULL)
+    (status='RUNNING' AND (
+      (worker_id IS NULL AND lease_expires_at IS NULL AND heartbeat_at IS NULL)
+      OR (worker_id IS NOT NULL AND lease_expires_at IS NOT NULL AND heartbeat_at IS NOT NULL)
+    ))
     OR (status<>'RUNNING' AND worker_id IS NULL AND lease_expires_at IS NULL AND heartbeat_at IS NULL)
   );
 
